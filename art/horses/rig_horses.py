@@ -13,6 +13,13 @@ joints a vertex, as the creatures have them) and writes <Name>.rig:
     HOOF <leg> <x> <y> <z>              each hoof's sole as it stands (legs: 0 front x < 0, 1 front x > 0, 2 hind x < 0, 3 hind x > 0)
     WIDTH <w>                           the half-width of its barrel under the saddle (what her legs go round)
     BELLY <y>                           the height of its belly
+    SIDE <y> <reach>                    how far it reaches out (|x|) round its seat at that height: its body, saddle and
+                                        cloth (every 5 cm from under its belly to its seat; her legs go outside it)
+    BIT <side> <x> <y> <z>              the bit's ring at that side of its mouth (its head carries it; the reins' ends)
+    MAP <y0> <z0> <cell> <rows> <cols>  a grid over (y, z) before her seat: its head, neck and withers, as the reins lie on
+    N <row> <col> <left> <right> <j1> <w1> <j2> <w2>
+                                        them: how far out it reaches to its left and right in that cell (and the cells
+                                        beside it; -1: nothing there) and the two joints that carry it there
 
 The joint numbers are fixed and shared with the game (game/src/NyxaraHorse.h, HorseRig). The game poses the joints in
 code every frame (its gaits, its head and tail, its leaps, a winged horse's wings); there are no animation files.
@@ -182,8 +189,17 @@ def measure(p, spec):
             stirrups.append((float(x[bottom].mean()), float(y[bottom].mean()), float(z[bottom].mean())))
         else:
             stirrups.append((side * (width + .03), belly + .02, seat_z + .1))   # (none: her feet hang free at its sides)
+    # ---- how far it reaches out round its seat, by height: its body, its saddle and its cloth (her legs go outside it:
+    #      2026-11-27, its stirrups hang under its cloth, and on the fire horse her shins went through the cloth)
+    round_seat = (np.abs(z - seat_z) < .22) & (np.abs(x) < .6)
+    side_reach = []
+    for h in np.arange(.4 * belly, seat_y + .001, .05):
+        band = round_seat & (np.abs(y - h) < .025)
+        if band.sum() >= 3:
+            side_reach.append((float(h), float(np.abs(x[band]).max())))
     return dict(tall=tall, hooves=hooves, belly=belly, lines=lines, tops=tops, zf=zf, zh=zh, D=D, seat=(0.0, seat_y, seat_z),
-                croup=croup, tail=(0.0, tail_y, tail_z), poll=poll, neck_root=neck_root, withers=withers, width=width, stirrups=stirrups, line=line)
+                croup=croup, tail=(0.0, tail_y, tail_z), poll=poll, neck_root=neck_root, withers=withers, width=width, stirrups=stirrups, line=line,
+                side=side_reach)
 
 
 def rig(p, spec):
@@ -304,6 +320,75 @@ def rig(p, spec):
     return W, pivot, M
 
 
+# ---------------------------------------------------------------- the reins: the bit, and what they lie on
+def reins(p, W, M, cell=.03):
+    """The reins (2026-11-27, the owner: "her hands on bridle handler"): from the bit's rings to her fists, lying on its
+    head and neck. The bit: at the corner of its mouth, a sixth of its head's length back from the furthest point of it
+    from the poll, two fifths of the way up its depth from its chin. The grid: in each cell over (y, z), from its seat
+    forward, how far it reaches out on each side (its body, its mane, its bridle: the reins lie on them), the widest of the
+    cell and the four beside it, and the two joints that carry most of it there."""
+    x, y, z = p.T
+    poll = np.asarray(M["poll"], dtype=np.float64)
+    head = W[:, HEAD] > .5
+    ph = p[head]
+    far = np.linalg.norm(ph - poll, axis=1)
+    tip = ph[np.argmax(far)]
+    axis = tip - poll
+    length = float(np.linalg.norm(axis)); axis /= length
+    chin = np.array([0.0, -axis[2], axis[1]])                  # (across its head, toward its chin)
+    s = (ph - poll) @ axis
+    t = (ph - poll) @ chin
+    slab = np.abs(s - .84 * length) < .025
+    tl, th = float(t[slab].min()), float(t[slab].max())
+    tb = th - .4 * (th - tl)
+    ring = slab & (np.abs(t - tb) < .03)
+    if ring.sum() < 3:
+        ring = slab
+    middle = poll + axis * (.84 * length) + chin * tb
+    bits = []
+    for side in (-1, 1):
+        on = ring & (ph[:, 0] * side > 0)
+        reach = float(np.abs(ph[on, 0]).max()) if on.any() else .05
+        bits.append((side * (reach + .006), float(middle[1]), float(middle[2])))
+    # ---- the grid
+    seat_y, seat_z = M["seat"][1], M["seat"][2]
+    region = (y > seat_y - .25) & (z > seat_z + .05)
+    y0, z0 = float(y[region].min()), float(z[region].min())
+    rows = int((y[region].max() - y0) / cell) + 1
+    cols = int((z[region].max() - z0) / cell) + 1
+    iy = np.clip(((y[region] - y0) / cell).astype(int), 0, rows - 1)
+    iz = np.clip(((z[region] - z0) / cell).astype(int), 0, cols - 1)
+    key = iy * cols + iz
+    xr = x[region]
+    out = np.full((2, rows * cols), -1.0)
+    np.maximum.at(out[0], key[xr < 0], -xr[xr < 0])
+    np.maximum.at(out[1], key[xr > 0], xr[xr > 0])
+    carry = np.zeros((rows * cols, W.shape[1]))
+    np.add.at(carry, key, W[region])
+    out = out.reshape(2, rows, cols)
+    wide = out.copy()                                          # (the widest of the cell and the four beside it)
+    wide[:, 1:, :] = np.maximum(wide[:, 1:, :], out[:, :-1, :]); wide[:, :-1, :] = np.maximum(wide[:, :-1, :], out[:, 1:, :])
+    wide[:, :, 1:] = np.maximum(wide[:, :, 1:], out[:, :, :-1]); wide[:, :, :-1] = np.maximum(wide[:, :, :-1], out[:, :, 1:])
+    cells = []
+    for r in range(rows):
+        for c in range(cols):
+            l, rr = wide[0, r, c], wide[1, r, c]
+            if l < 0 and rr < 0:
+                continue
+            k = r * cols + c
+            w = carry[k]
+            if w.sum() <= 0:   # (only beside one: the nearest cell's joints)
+                near = [(abs(dr) + abs(dc), (r + dr) * cols + c + dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1)
+                        if 0 <= r + dr < rows and 0 <= c + dc < cols and carry[(r + dr) * cols + c + dc].sum() > 0]
+                if not near:
+                    continue
+                w = carry[min(near)[1]]
+            top = np.argsort(-w)[:2]
+            ws = w[top] / max(w[top].sum(), 1e-9)
+            cells.append((r, c, l, rr, int(top[0]), float(ws[0]), int(top[1]), float(ws[1])))
+    return dict(bits=bits, map=(y0, z0, cell, rows, cols), cells=cells, head_length=length)
+
+
 # ---------------------------------------------------------------- preview (the same maths as the game)
 def pose(p, joints, weights, pivot, angles):
     final = [None] * JOINTS
@@ -380,6 +465,7 @@ if __name__ == "__main__":
         data, count, p = read(path)
         p = p.astype(np.float64)
         W, pivot, M = rig(p, spec)
+        R = reins(p, W, M)
         joints, weights = pack(W)
         write(path, data, count, joints, weights)
         used = sorted(set(joints[weights > 0].tolist()))
@@ -394,9 +480,18 @@ if __name__ == "__main__":
                 hx, hz = at(l, .02)
                 out.write("HOOF %d %.5f %.5f %.5f\n" % (leg, hx, 0.0, hz))
             out.write("WIDTH %.5f\nBELLY %.5f\n" % (M["width"], M["belly"]))
+            for h, reach in M["side"]:
+                out.write("SIDE %.5f %.5f\n" % (h, reach))
+            for side, b in zip((-1, 1), R["bits"]):
+                out.write("BIT %d %.5f %.5f %.5f\n" % (side, *b))
+            out.write("MAP %.5f %.5f %.5f %d %d\n" % R["map"])
+            for c in R["cells"]:
+                out.write("N %d %d %.4f %.4f %d %.3f %d %.3f\n" % c)
         print("%-18s %6d vertices  seat (%.3f, %.3f)  belly %.3f  width %.3f  tail (%.3f, %.3f)  poll (%.3f, %.3f)  stirrups %s  joints used %d" % (
             name, count, M["seat"][1], M["seat"][2], M["belly"], M["width"], M["tail"][1], M["tail"][2], M["poll"][1], M["poll"][2],
             " ".join("(%.2f %.2f %.2f)" % s for s in M["stirrups"]), len(used)))
+        print("%-18s bit (%.3f %.3f %.3f)  head %.3f  map %d x %d, %d cells" % (
+            "", *R["bits"][1], R["head_length"], R["map"][3], R["map"][4], len(R["cells"])))
         results.append((name, p, joints, weights, pivot, M))
     if len(sys.argv) > 2:
         preview(results, sys.argv[2])

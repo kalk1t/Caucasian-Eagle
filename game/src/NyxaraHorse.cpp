@@ -62,12 +62,14 @@ namespace Doorways
             {L"TUSHETIAN", L"the small mountain horse of Tusheti: quick to start and turn, high leaps, no slower uphill", "Horses/Tushetian",
              1.32f, 19.f, 1.35f, 1.3f, 8.f, 30, 0, {0, 0, 0, 0}, false},
             {L"KABARDIAN", L"the Kabardian warhorse: steady, the longest wind", "Horses/Kabardian", 1.52f, 21.f, 1.f, 1.f, 7.f, 70, 0, {0, 0, 0, 0}, false},
-            {L"KARABAKH", L"the golden Karabakh: the fastest gallop", "Horses/Karabakh", 1.47f, 25.f, 1.1f, 1.05f, 7.2f, 28, 0, {0, 0, 0, 0}, false},
+            // the rings' three: one in all but their looks (2026-11-28, the owner: "make them all three share everything - and
+            // set their speed on 120km/h"): 120 km/h at the gallop, the canter half of it
+            {L"CAUCASIAN HORSE", L"the golden Karabakh: 120 km/h at the gallop", "Horses/Karabakh", 1.47f, 33.33f, 1.6f, 1.05f, 7.2f, 40, 0, {0, 0, 0, 0}, false},
             {L"RASHI", L"the winged horse of the tales: its wings open as it leaps; Space held in the air, it glides; again, a beat", "Horses/Rashi",
              1.55f, 22.f, 1.f, 1.f, 8.f, 40, .04f, {.92f, .96f, 1.f, .7f}, true},
-            {L"FIRE", L"a horse of fire: embers under its hooves, a burst of them as it lands", "Horses/FireHorse", 1.53f, 23.f, 1.25f, .95f, 7.4f, 32, .45f,
-             {1.f, .42f, .08f, 1}, false},
-            {L"FROST", L"a horse of frost: rime under its hooves; it slides wide in its turns", "Horses/FrostHorse", 1.53f, 22.f, 1.f, .9f, 7.2f, 38, .16f,
+            {L"FIRE", L"a horse of fire: embers under its hooves, a burst of them as it lands; 120 km/h at the gallop", "Horses/FireHorse", 1.53f, 33.33f, 1.6f,
+             1.05f, 7.2f, 40, .45f, {1.f, .42f, .08f, 1}, false},
+            {L"FROST", L"a horse of frost: rime under its hooves; 120 km/h at the gallop", "Horses/FrostHorse", 1.53f, 33.33f, 1.6f, 1.05f, 7.2f, 40, .16f,
              {.62f, .86f, 1.f, .9f}, false},
         };
         struct WaySpec { const wchar_t* Name; const wchar_t* Line; };
@@ -110,6 +112,27 @@ namespace Doorways
         constexpr float MaxStride = 1.8f;      // m a hoof goes back under it while it is down (at most: then a faster stride)
         constexpr float MountReach = 3.6f;     // m from her to a horse for T to get her on it
         constexpr float MountSeconds = .75f, DismountSeconds = .6f;
+        // the rings (the Eagle's Ascent): how far beyond a stable at a ring's end a ridden horse goes, and within how far of its
+        // way (aside, under) that end holds (off the mountain's ways nothing of its ring does); how far before its front it
+        // looks for ground (none: a brink, it stops unless it leaps); how near a stable's door G leaves it there
+        constexpr float RingBeyond = 6.f, EndAside = 30.f, EndUnder = 15.f, BrinkAhead = .35f, StableNear = 16.f;
+        // a leap asked on its ring with a gap ahead (2026-11-28): taken at the gap's brink, if asked within so many m of its
+        // front, going no slower than so many m/s, within so many s
+        constexpr float LeapAskAhead = 7.f, LeapAskPace = 2.f, LeapAskFor = 1.5f;
+        // its leap (2026-11-28, the owner: "i want bigger leaps and horses should be jump up at least 40-50m gaps"): its arc
+        // carried, the engine's fall eased to LeapFall of it, until it is LeapCarry m under where it left the ground or where
+        // it is aimed at (over a brink a fall is a fall); on its ring a leap asked with a gap of its way ahead is aimed from
+        // the gap's brink at the way LeapLand m past its far side, as fast as it must go to come down there in LeapAir s at
+        // most (a gallop's own leap: 2 s, 66 m on the level)
+        constexpr float LeapFall = .4f, LeapCarry = 2.f, LeapLand = 7.f, LeapAir = 2.f;
+        // the reins (2026-11-27, the owner: "her hands on bridle handler"): room for their pieces; each rein's line in so many
+        // points; how wide and thick a strap is (m); how far off what it lies on (m); each kind's leather (its colour, how
+        // much of a metal it is)
+        constexpr unsigned ReinVertexRoom = 1024, ReinIndexRoom = 3072;
+        constexpr int ReinPoints = 28, BightPoints = 13;
+        constexpr float ReinWide = .016f, ReinThick = .007f, ReinOff = .011f;
+        constexpr XMFLOAT4 ReinLeather[6] = {{.09f, .055f, .03f, 0}, {.05f, .035f, .025f, 0}, {.11f, .06f, .03f, 0}, {.08f, .05f, .03f, 0},
+                                             {.045f, .04f, .04f, .45f}, {.07f, .08f, .1f, .15f}};
         constexpr int LegJoints[4][3] = {{HorseRig::FrontUpL, HorseRig::FrontKneeL, HorseRig::FrontFetlockL},
                                          {HorseRig::FrontUpR, HorseRig::FrontKneeR, HorseRig::FrontFetlockR},
                                          {HorseRig::HindUpL, HorseRig::HindHockL, HorseRig::HindFetlockL},
@@ -152,6 +175,33 @@ namespace Doorways
             }
             else if (tag == "WIDTH") in >> Width;
             else if (tag == "BELLY") in >> Belly;
+            else if (tag == "SIDE")
+            {
+                XMFLOAT2 s{};
+                in >> s.x >> s.y;
+                if (in && SideCount < 24) Side[SideCount++] = s;
+            }
+            else if (tag == "BIT")
+            {
+                int side = 0; XMFLOAT3 b{};
+                in >> side >> b.x >> b.y >> b.z;
+                if (in) { Bit[side < 0 ? 0 : 1] = b; HasBit = true; }
+            }
+            else if (tag == "MAP")
+            {
+                in >> MapY >> MapZ >> MapCell >> MapRows >> MapCols;
+                if (in && MapCell > 0 && MapRows > 0 && MapCols > 0 && MapRows * MapCols <= (1 << 16))
+                    Map.assign(static_cast<size_t>(MapRows * MapCols), Cell{});
+                else { MapRows = MapCols = 0; Map.clear(); }
+            }
+            else if (tag == "N")
+            {
+                int row = -1, col = -1; Cell c{};
+                in >> row >> col >> c.Out[0] >> c.Out[1] >> c.Joint[0] >> c.Weight[0] >> c.Joint[1] >> c.Weight[1];
+                if (in && row >= 0 && col >= 0 && row < MapRows && col < MapCols && c.Joint[0] >= 0 && c.Joint[0] < JointCount && c.Joint[1] >= 0 &&
+                    c.Joint[1] < JointCount)
+                    Map[static_cast<size_t>(row * MapCols + col)] = c;
+            }
         }
         if (!horse || hooves != 4 || stirrups != 2 || Seat.y <= 0) { error = path.string() + ": not a horse's rig"; return false; }
         int count = 0; bool placed[JointCount]{};
@@ -185,6 +235,9 @@ namespace Doorways
         bool Grounded = true;
         float Vy = 0;                        // m/s up
         float AirTime = 0, LeapTime = -1;
+        float LeapAsked = -1;                // (its ring) s since a leap was asked with a gap ahead: taken at its brink
+        float LeapFloor = 1e9f;              // its leap carried while over this height (LeapFall); none on the ground
+        bool Aimed = false; float AimYaw = 0; // a leap aimed over a gap of its ring: which way it goes
         int AirBeats = 0;
         bool Gliding = false;
         float Land = 0;                      // 1 as it comes down from a leap, then less
@@ -206,6 +259,10 @@ namespace Doorways
         float Blocked = 0;
         NyxaraHorses::Controls Was;
         bool Called = false;
+        bool Loaded = false;                 // (only the kinds wanted are: SetWanted)
+        bool HasGoal = false;                // walking to a place (its stable's door), to face GoalYaw there
+        XMFLOAT3 Goal{};
+        float GoalYaw = 0;
         // its stride
         float Phase = 0;
         float Weight[GaitCount]{1, 0, 0, 0, 0};
@@ -221,6 +278,15 @@ namespace Doorways
         XMFLOAT4X4 Global[HorseRig::JointCount]{};
         XMFLOAT4X4 World{};
     };
+
+    const HorseRig::Cell* HorseRig::CellAt(float y, float z) const
+    {
+        if (Map.empty()) return nullptr;
+        const int row = static_cast<int>(std::floor((y - MapY) / MapCell)), col = static_cast<int>(std::floor((z - MapZ) / MapCell));
+        if (row < 0 || col < 0 || row >= MapRows || col >= MapCols) return nullptr;
+        const Cell& c = Map[static_cast<size_t>(row * MapCols + col)];
+        return c.Out[0] < 0 && c.Out[1] < 0 ? nullptr : &c;
+    }
 
     NyxaraHorses::NyxaraHorses() = default;
     NyxaraHorses::~NyxaraHorses() = default;
@@ -244,6 +310,7 @@ namespace Doorways
         {
             Horse& h = mHorses[static_cast<size_t>(k)];
             h.Kind = k;
+            if (mWanted != 0 && !(mWanted & (1u << k))) continue;   // (not wanted: not loaded, never drawn nor ridden)
             const std::string base = Kinds[k].Model;
             if (!h.Rig.Load(root / (base + ".rig"), error)) return false;
             DoorwaysLoadedDMesh mesh;
@@ -272,15 +339,21 @@ namespace Doorways
             h.SwishNext = 2.f + 1.3f * static_cast<float>(k);
             h.Palette.JointCount = HorseRig::JointCount;
             for (int j = 0; j < HorseRig::JointCount; ++j) XMStoreFloat4x4(&h.Palette.FinalSkinningMatrices[j], XMMatrixIdentity());
+            h.Loaded = true;
+        }
+        {   // (the reins: without them she rides as before)
+            std::string why;
+            mReinsMade = renderer.CreateDoorwaysDynamicGpuMesh(ReinVertexRoom, ReinIndexRoom, mReinMesh, &why);
+            mReinVertices.reserve(ReinVertexRoom); mReinIndices.reserve(ReinIndexRoom);
         }
         mLoaded = true;
         return true;
     }
 
-    float NyxaraHorses::GroundAt(const WorldState& world, float x, float z, float near, float fallback) const
+    float NyxaraHorses::GroundAt(const WorldState& world, float x, float z, float nearY, float fallback) const
     {
         if (!world.RuntimeScene) return fallback;
-        const auto g = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, near - 2.5f, near + 2.5f);
+        const auto g = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, nearY - 2.5f, nearY + 2.5f);
         return g.Hit ? g.GroundY : fallback;
     }
 
@@ -290,7 +363,7 @@ namespace Doorways
         for (size_t i = 0; i < mHorses.size(); ++i)
         {
             Horse& h = mHorses[i];
-            if (static_cast<int>(i) == mRidden) continue;
+            if (static_cast<int>(i) == mRidden || !h.Loaded) continue;
             h.Pos = Add(at, Mul(right, apart * static_cast<float>(i)));
             h.Pos.y = GroundAt(world, h.Pos.x, h.Pos.z, at.y, at.y);
             h.Yaw = h.TravelYaw = h.YawWas = yaw;
@@ -323,6 +396,7 @@ namespace Doorways
         {
             Horse& h = mHorses[static_cast<size_t>(mRidden)];
             h.Pos = world.MainPlayer.Position; h.Speed = 0; h.Called = false;
+            if (RingWay* r = RingFor(mRidden)) { r->Home = -1; r->Left = 0; }
         }
         mRide = Ride::None; mRidden = -1; mWantsDown = false;
         Hold(false);
@@ -332,7 +406,7 @@ namespace Doorways
 
     void NyxaraHorses::Update(WorldState& world, const Controls& keys, float dt, std::wstring& notice)
     {
-        mSparks.clear();
+        mSparks.clear(); mPrompt.clear();
         if (!mLoaded || mHorses.empty()) return;
         auto& p = world.MainPlayer;
         auto& s = GameSession();
@@ -357,6 +431,7 @@ namespace Doorways
                 for (size_t i = 0; i < mHorses.size(); ++i)
                 {
                     const Horse& h = mHorses[i];
+                    if (!h.Loaded) continue;
                     const float d = std::hypot(h.Pos.x - p.Position.x, h.Pos.z - p.Position.z);
                     if (d < best && std::abs(h.Pos.y - p.Position.y) < 1.5f) { best = d; nearest = static_cast<int>(i); }
                 }
@@ -367,13 +442,15 @@ namespace Doorways
                     Horse& h = mHorses[static_cast<size_t>(nearest)];
                     mRide = Ride::Mounting; mRideTime = 0;
                     mFrom = p.Position; mFromYaw = p.Yaw; mTo = h.Pos;
-                    h.Called = false; h.Speed = 0; h.Gear = 0; h.Spurred = 0; h.Graze = 0; h.GrazeTime = 0;
+                    h.Called = false; h.HasGoal = false; h.Speed = 0; h.Gear = 0; h.Spurred = 0; h.Graze = 0; h.GrazeTime = 0;
                     Hold(true);
                     mFollowWas = world.MainCamera.FollowDistance;
                     world.MainCamera.FollowDistance = (std::max)(mFollowWas, 6.2f);
                     CaucasianEagle::Sound::Play("nyxara/wing", .5f);
-                    notice = std::wstring(KindName(nearest)) + L": " + WayName(mWay);
+                    notice = OnRings() ? RingName(nearest) : std::wstring(KindName(nearest)) + L": " + WayName(mWay);
+                    if (RingWay* r = RingFor(nearest)) { if (r->Home >= 0) r->From = r->Home; r->Home = -1; r->Left = -1; }
                 }
+                else if (OnRings()) notice = L"NO HORSE IN REACH";   // (on the rings none comes when called: each waits at its stable)
                 else
                 {   // hers called: it comes to her side
                     Horse& h = mHorses[static_cast<size_t>(mKind)];
@@ -410,10 +487,12 @@ namespace Doorways
                 if (on) { mRide = Ride::Seated; mSeatKnown = false; CaucasianEagle::Sound::Play("horse/snort", .5f); }
                 else
                 {
+                    const int was = mRidden;
                     mRide = Ride::None; mRidden = -1;
                     Hold(false);
                     if (mFollowWas > 0) world.MainCamera.FollowDistance = mFollowWas;
                     mFollowWas = -1;
+                    if (RingWay* r = RingFor(was)) LeftAt(world, *r, notice);
                 }
                 mBlend = {};
             }
@@ -422,12 +501,14 @@ namespace Doorways
         for (size_t i = 0; i < mHorses.size(); ++i)
         {
             Horse& h = mHorses[i];
+            if (!h.Loaded) continue;
             const bool ridden = static_cast<int>(i) == mRidden && mRide == Ride::Seated;
             if (ridden) Move(world, h, keys, dt, notice);
             else Wander(world, h, dt);
             Animate(h, dt, ridden);
             BuildPose(h);
         }
+        if (OnRings()) RingRules(world, dt);
         mWingBounce = 0;
         if (mRidden >= 0) Seat(world, mHorses[static_cast<size_t>(mRidden)], dt);
         if (mWantsDown && mRide == Ride::Seated)
@@ -467,10 +548,17 @@ namespace Doorways
         auto& s = GameSession();
         const KindSpec& k = Kinds[h.Kind];
         const float size = k.Seat / 1.5f;
+        if (RingWay* r = RingFor(h.Kind); r && std::hypot(p.Position.x - h.Pos.x, p.Position.z - h.Pos.z) + std::abs(p.Position.y - h.Pos.y) > 12.f)
+        {   // she was put elsewhere on it (her checkpoint, her save, a rescue): she is off it, and it goes back to its stable
+            Drop(world);
+            Stabled(world, *r, r->From, true);
+            return;
+        }
         h.Clock += dt;
         h.Pos = p.Position;
         h.Grounded = p.IsGrounded;
         h.Vy = p.VerticalVelocity;
+        if (h.Grounded && h.LeapTime > .2f) { h.LeapFloor = 1e9f; h.Aimed = false; }   // (down)
         const bool pressW = c.W && !h.Was.W, pressS = c.S && !h.Was.S, pressA = c.A && !h.Was.A, pressD = c.D && !h.Was.D;
         const bool pressShift = c.Shift && !h.Was.Shift, pressSpace = c.Space && !h.Was.Space;
         h.Was = c;
@@ -595,7 +683,7 @@ namespace Doorways
         // its nature: the mountain horse is no slower uphill; the others are, on a steep way
         if (h.Kind != Tushetian && want > walk && h.Slope > .2f) want *= 1 - .55f * Smooth(.2f, .55f, h.Slope);
         if (rearing) { want = 0; turn = 0; side = 0; }
-        if (!h.Grounded) { turn *= .3f; }
+        if (!h.Grounded) { turn *= h.Aimed ? 0.f : .3f; }
         // its speed
         if (h.Grounded || mWay == Wind)
         {
@@ -607,10 +695,12 @@ namespace Doorways
             h.Blocked = h.Grounded && std::abs(h.Speed) > 2.5f && measured < .45f * std::abs(h.Speed) ? h.Blocked + dt : 0.f;
             if (h.Blocked > .25f) { h.Speed = std::copysign(measured, h.Speed); h.Spurred = (std::min)(h.Spurred, measured); h.Blocked = 0; }
         }
-        // its turn and its slide (the heavy and the frost horse slide wide: their going lags their facing)
+        // its turn and its slide (the heavy way slides wide: its going lags its facing); in a leap aimed over a gap, it goes
+        // where it is aimed and turns to it
         h.Yaw = Wrap(h.Yaw + turn * dt);
-        const float slide = mWay == Weight ? (h.Kind == Frost ? 1.3f : 2.2f) : h.Kind == Frost ? 3.f : 0.f;
-        if (slide > 0 && std::abs(h.Speed) > 2.5f) h.TravelYaw = Wrap(h.TravelYaw + Wrap(h.Yaw - h.TravelYaw) * Toward(dt, slide * k.Turn));
+        const float slide = mWay == Weight ? 2.2f : 0.f;
+        if (h.Aimed && !h.Grounded) { h.TravelYaw = h.AimYaw; h.Yaw = Wrap(h.Yaw + Wrap(h.AimYaw - h.Yaw) * Toward(dt, 10)); }
+        else if (slide > 0 && std::abs(h.Speed) > 2.5f) h.TravelYaw = Wrap(h.TravelYaw + Wrap(h.Yaw - h.TravelYaw) * Toward(dt, slide * k.Turn));
         else h.TravelYaw = h.Yaw;
         {
             const float drift = std::abs(Wrap(h.Yaw - h.TravelYaw));
@@ -625,16 +715,52 @@ namespace Doorways
         h.Wind = std::clamp(h.Wind, 0.f, 1.f);
         if (!h.Winded && h.Wind <= 0) { h.Winded = true; notice = L"WINDED"; CaucasianEagle::Sound::Play("horse/snort", .7f); }
         if (h.Winded && h.Wind > .35f) h.Winded = false;
-        // a leap; the winged one's glide and beat
-        if (pressSpace && h.Grounded && !rearing)
+        // a leap; the winged one's glide and beat. On its ring, asked with a gap a few strides ahead, it is taken at the
+        // gap's brink (2026-11-28: at a canter, from 3 m before the frost ring's gaps it came down at their far sides, and
+        // under 1.6 m before one it is stopped at it: a tenth of a second to aim)
+        const auto leap = [&]
         {
             const float up = k.Leap * (mWay == Wind ? 1.2f : 1.f) * (std::abs(h.Speed) < 1 ? .8f : 1.f);
             p.VerticalVelocity = up; p.IsGrounded = false;
             p.GroundState = DoorwaysPhysicsGroundState::Airborne;
             p.MissingAuthoritativeGround = false; p.GroundY = p.TargetGroundY = p.Position.y;
-            h.LeapTime = 0; h.AirBeats = k.Wings ? 1 : 0; h.Grounded = false;
+            h.LeapTime = 0; h.AirBeats = k.Wings ? 1 : 0; h.Grounded = false; h.LeapAsked = -1;
+            h.LeapFloor = p.Position.y - LeapCarry; h.Aimed = false;
             CaucasianEagle::Sound::Play("horse/hoof", .8f);
             if (k.Wings) CaucasianEagle::Sound::Play("nyxara/wing", .7f);
+        };
+        // aimed over the gap of its ring's way before it (the nearest whose near side is within a few strides): at the way
+        // LeapLand m past its far side, at its pace or as fast as it must go to be there in LeapAir s
+        const auto aim = [&](RingWay& r)
+        {
+            if (r.Gaps.empty() || r.Line.size() < 2) return false;
+            float along = 0, aside = 0, lineY = 0; XMFLOAT3 dir{};
+            OnRing(r, p.Position, along, aside, dir, lineY);
+            const XMFLOAT3 f = Ahead(h.TravelYaw);
+            const float sense = f.x * dir.x + f.z * dir.z >= 0 ? 1.f : -1.f;
+            const XMFLOAT2* gap = nullptr; float soonest = 1e9f;
+            for (const XMFLOAT2& g : r.Gaps)
+            {
+                const float ahead = (g.x - sense * .5f * g.y - along) * sense;
+                if (ahead > -4.f && ahead < h.Nose + LeapAskAhead + 4.f && ahead < soonest) { soonest = ahead; gap = &g; }
+            }
+            if (!gap || std::abs(aside) > 12.f) return false;
+            const XMFLOAT3 to = RingPoint(r, gap->x + sense * (.5f * gap->y + LeapLand));
+            const float dx = to.x - p.Position.x, dz = to.z - p.Position.z, d = std::hypot(dx, dz);
+            if (d < 1.f) return false;
+            const float v = (std::max)(std::abs(h.Speed), d / LeapAir), t = d / v, fall = -p.GravityAcceleration * LeapFall;
+            leap();
+            p.VerticalVelocity = std::clamp((to.y + .1f - p.Position.y + .5f * fall * t * t) / t, 2.5f, 16.f);
+            h.Speed = v; h.Aimed = true; h.AimYaw = h.TravelYaw = std::atan2(dx, dz);
+            h.LeapFloor = (std::min)(h.LeapFloor, to.y - LeapCarry);
+            return true;
+        };
+        if (h.LeapAsked >= 0) h.LeapAsked += dt;
+        if (h.LeapAsked > LeapAskFor || h.Speed < LeapAskPace || rearing) h.LeapAsked = -1;   // (a bump's air does not end it)
+        if (pressSpace && h.Grounded && !rearing)
+        {
+            if (RingFor(h.Kind) && h.Speed >= LeapAskPace && GapAhead(world, h, p.Position)) h.LeapAsked = 0;
+            else leap();
         }
         else if (pressSpace && !h.Grounded && h.AirBeats > 0)
         {
@@ -646,6 +772,7 @@ namespace Doorways
         h.Gliding = k.Wings && !h.Grounded && c.Space && p.VerticalVelocity < 0;
         if (h.Gliding) p.VerticalVelocity = (std::max)(p.VerticalVelocity, -2.2f);
         if (h.LeapTime >= 0) h.LeapTime += dt;
+        if (!h.Grounded && p.Position.y > h.LeapFloor) p.VerticalVelocity -= p.GravityAcceleration * (1 - LeapFall) * dt;   // (its arc carried)
         // its head at a wall (its haunches, backing): it stops there. The engine stops her body; its front would go on into it.
         // (in a leap too: 2026-11-27, a leap at the gallop carried its head into the arena's wall)
         if (world.RuntimeScene && std::abs(h.Speed) > .2f)
@@ -660,7 +787,41 @@ namespace Doorways
             }
         }
         // its going: the engine moves her (and it with her) by it
-        const XMFLOAT3 go = Add(Mul(Ahead(h.TravelYaw), h.Speed), Mul(RightOf(h.Yaw), side));
+        XMFLOAT3 go = Add(Mul(Ahead(h.TravelYaw), h.Speed), Mul(RightOf(h.Yaw), side));
+        if (RingWay* r = RingFor(h.Kind))
+        {   // on its ring (the Eagle's Ascent): where she rides it, on its way or off it (2026-11-28, the owner: "let us move out
+            // of path ... and let it jump out of the mountains if player want"); beyond its ring's ends no further; at a brink it
+            // stops unless it leaps; a leap asked with a gap ahead is aimed over it
+            float along = 0, aside = 0, lineY = 0; XMFLOAT3 dir{};
+            OnRing(*r, p.Position, along, aside, dir, lineY);
+            const bool byWay = std::abs(aside) < EndAside && p.Position.y > lineY - EndUnder;
+            const float on = go.x * dir.x + go.z * dir.z;
+            if (byWay && ((along < r->StableAlong[0] - RingBeyond && on < 0) || (along > r->StableAlong[1] + RingBeyond && on > 0)))
+            {   // beyond a stable, at its ring's end: no further
+                go.x -= dir.x * on; go.z -= dir.z * on;
+                if (std::abs(h.Speed) > 1) notice = L"ITS RING ENDS HERE";
+                h.Speed = 0; h.Spurred = 0; h.Gear = (std::min)(h.Gear, 0); h.Burst = 0;
+            }
+            if (h.Grounded && std::abs(h.Speed) > 1e-3f)
+            {   // a brink before it (a gap in the way): it will not go over but in a leap (Space: it is in the air already).
+                // At any pace (2026-11-28: held at a brink with W it set off again every frame, under 0.3 m/s not looked at,
+                // and crept over it in some 15 s)
+                const float sense = h.Speed > 0 ? 1.f : -1.f, reach = (sense > 0 ? h.Nose : h.Haunch) + BrinkAhead;
+                const XMFLOAT3 f = Ahead(h.TravelYaw);
+                if (!HasGround(world, p.Position.x + f.x * reach * sense, p.Position.z + f.z * reach * sense, p.Position.y))
+                {
+                    if (h.LeapAsked >= 0 && sense > 0) { if (!aim(*r)) leap(); r->Refused = false; }   // (asked a few strides before: here)
+                    else
+                    {
+                        h.Speed = 0; h.Spurred = 0; h.Gear = (std::min)(h.Gear, 0); h.Burst = 0; go = {0, 0, 0};
+                        if (!r->Refused) { notice = L"IT STOPS AT THE BRINK: SPACE TO LEAP"; CaucasianEagle::Sound::Play("horse/neigh", .55f); }
+                        r->Refused = true;
+                    }
+                }
+                else r->Refused = false;
+            }
+            if (mTrample) mTrample(p.Position, h.Yaw, 1.1f + .3f * size);
+        }
         s.ImpulseX = go.x; s.ImpulseZ = go.z;
         if (s.LongMovePiece <= 0 && std::abs(h.Speed) > 6) s.LongMovePiece = .25f;   // (fast: up a climb as on the level)
         p.Yaw = h.Yaw;
@@ -704,17 +865,18 @@ namespace Doorways
         h.Grounded = true; h.Vy = 0; h.LeapTime = -1; h.Gliding = false;
         const bool held = static_cast<size_t>(mRidden) < mHorses.size() && &mHorses[static_cast<size_t>(mRidden)] == &h;   // (she gets on or down)
         float want = 0, turn = 0;
-        if (h.Called && !held)
-        {   // to her side (her left), facing as she faces
-            const XMFLOAT3 goal = Add(p.Position, Mul(RightOf(p.Yaw), -1.9f));
+        if ((h.Called || h.HasGoal) && !held)
+        {   // to her side (her left), facing as she faces; or to its stable's door, facing along its ring
+            const XMFLOAT3 goal = h.HasGoal ? h.Goal : Add(p.Position, Mul(RightOf(p.Yaw), -1.9f));
+            const float last = h.HasGoal ? h.GoalYaw : p.Yaw;
             const float dx = goal.x - h.Pos.x, dz = goal.z - h.Pos.z, d = std::hypot(dx, dz);
-            const float face = d > 1.2f ? std::atan2(dx, dz) : p.Yaw;
+            const float face = d > 1.2f ? std::atan2(dx, dz) : last;
             turn = std::clamp(Wrap(face - h.Yaw) * 3.f, -2.2f, 2.2f);
             // (a gallop from afar, a canter near, a trot to its last two metres: 2026-11-27, walking its last six it took 9 s
             // to come 25 m)
             want = d < .35f ? 0.f : d > 14 ? .55f * k.Top : d > 6 ? 7.5f * size : d > 2 ? 3.9f * size : (std::min)(1.7f * size, d * 1.5f);
             if (std::abs(Wrap(face - h.Yaw)) > 1.4f) want = (std::min)(want, 1.2f * size);
-            if (d < .35f && std::abs(Wrap(p.Yaw - h.Yaw)) < .1f) { h.Called = false; CaucasianEagle::Sound::Play("horse/snort", .4f); }
+            if (d < .35f && std::abs(Wrap(last - h.Yaw)) < .1f) { h.Called = false; h.HasGoal = false; CaucasianEagle::Sound::Play("horse/snort", .4f); }
         }
         const float rate = want > h.Speed ? 4.f : 5.f;
         h.Speed = want > h.Speed ? (std::min)(want, h.Speed + rate * dt) : (std::max)(want, h.Speed - rate * dt);
@@ -1034,6 +1196,9 @@ namespace Doorways
         sd.Up = Dir({0, 1, 0}, pelvis);
         sd.Right = Dir({1, 0, 0}, pelvis);
         for (int s = 0; s < 2; ++s) sd.Stirrup[s] = Point(r.Stirrup[s], chest);
+        sd.RoundCount = 0;   // (its reach out round the seat, by depth under it: the rig's from low to high, so taken back to front)
+        for (int k = r.SideCount - 1; k >= 0 && sd.RoundCount < 24; --k)
+            sd.Round[sd.RoundCount++] = {(r.Seat.y - r.Side[k].x) * h.Scale, r.Side[k].y * h.Scale};
         sd.Yaw = world.MainPlayer.Yaw;
         // her body: leaned as the gait has her, back as it stops, into a leap and back as it comes down; her knees taking
         // its rise and fall as the gait has them, out of the seat at a gallop, rising at the trot
@@ -1046,10 +1211,22 @@ namespace Doorways
         const float post = .07f * h.Weight[Trot] * (std::max)(0.f, std::sin(2 * Pi * h.Phase));
         sd.Rise = .09f * h.Weight[Gallop] + post - absorb * h.Bob * h.Scale;
         const XMFLOAT3 at = Add(sd.Seat, Mul(sd.Up, sd.Rise));
+        // her hands handling it (the owner, 2026-11-27: "she should be handling horse while drive horse ... with her hands"):
+        // the rein of the way it turns drawn back and out, the other given; both drawn back and up as it stops or backs;
+        // given forward and low at a canter and a gallop, going with its head's nod at every gait; forward along its neck in
+        // a leap; up as it rears. Low over its withers, a fist's breadth apart (2026-11-27: 34 cm on and 30 up looked held out)
+        const float steer = std::clamp(h.TurnRate / 1.4f, -1.f, 1.f);   // (+: to its right)
+        mPull += ((h.Speed < 0 ? 1.f : braking) - mPull) * Toward(dt, 8);
+        const float run = .7f * h.Weight[Canter] + h.Weight[Gallop];
+        const float nod = std::sin(2 * Pi * h.Phase) * .035f * run + std::sin(4 * Pi * h.Phase) * (.015f * h.Weight[Walk] + .01f * h.Weight[Trot]);
+        const float reach = h.LeapTime >= 0 ? 1 - Smooth(.25f, .65f, h.LeapTime) : 0.f;
         for (int s = 0; s < 2; ++s)
-        {   // (her hands low over its withers and near together: 2026-11-27, 34 cm on and 30 up they looked held out)
+        {
             const float out = s ? 1.f : -1.f;
-            sd.Rein[s] = Add(Add(Add(at, Mul(sd.Forward, .28f + .1f * lean)), Mul(sd.Up, .24f - .08f * lean)), Mul(sd.Right, .09f * out));
+            const float draw = (std::max)(0.f, steer * out), give = (std::max)(0.f, -steer * out);
+            const float on = .28f + .1f * lean - .08f * draw + .03f * give - .1f * mPull + .06f * run + nod + .1f * reach + .05f * h.Rear;
+            const float up = .24f - .08f * lean + .02f * draw + .05f * mPull - .04f * run - .03f * reach + .08f * h.Rear;
+            sd.Rein[s] = Add(Add(Add(at, Mul(sd.Forward, on)), Mul(sd.Up, up)), Mul(sd.Right, (.1f + .04f * draw) * out));
         }
         const float high = at.y;   // (her hips' rise and fall, m/s: her wings spring with it)
         mWingBounce = mSeatKnown && dt > 1e-4f ? std::clamp((high - mSeatWas) / dt, -6.f, 6.f) : 0.f;
@@ -1065,7 +1242,328 @@ namespace Doorways
         NyxaraRide::Blend blend = mBlend;
         if (mRide == Ride::Seated) blend = {};
         const XMMATRIX picture = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
-        mPoser.Pose(mSaddle, blend, picture, pose, grip);
+        mPoser.Pose(mSaddle, blend, picture, pose, grip, mFists);
+        mFistsKnown = true;
+    }
+
+    // The reins this frame: each from its ring of the bit to her fist (to its withers before she has them, as she gets on
+    // and down), lying on its head and neck where they are in the way; and between her fists, the bight hanging. Each is
+    // found in its rest frame (her fist carried there by its chest), sagging a little (less as she draws on it), pushed
+    // out onto what it lies on (the rig's map) and smoothed, and carried back out as its skin is: by the joints that carry
+    // what it lies on there.
+    void NyxaraHorses::LayReins(const Horse& h)
+    {
+        mReinVertices.clear(); mReinIndices.clear();
+        const HorseRig& r = h.Rig;
+        const XMMATRIX place = XMLoadFloat4x4(&h.World);
+        XMMATRIX joint[HorseRig::JointCount];
+        for (int j = 0; j < HorseRig::JointCount; ++j) joint[j] = XMLoadFloat4x4(&h.Global[j]) * place;
+        const XMMATRIX toRest = XMMatrixInverse(nullptr, joint[HorseRig::Chest]);
+        const float held = mRide == Ride::Seated ? 1.f : std::clamp(mBlend.Weight, 0.f, 1.f);
+        const float unit = 1 / (std::max)(h.Scale, 1e-3f);   // (mesh units to a metre)
+        const float sag = (.03f + .05f * (1 - held)) * (1 - .6f * mPull) * unit, off = ReinOff * unit;
+        std::vector<XMFLOAT3> line;
+        XMFLOAT3 ends[2]{};
+        for (int s = 0; s < 2; ++s)
+        {
+            const float side = s ? 1.f : -1.f;
+            const XMFLOAT3 bit = r.Bit[s];
+            const XMFLOAT3 lying = Add(r.Seat, {side * .09f * unit, .1f * unit, .3f * unit});   // (on its withers, before the pommel)
+            const XMFLOAT3 fist = Point(mFists[s], toRest);
+            const XMFLOAT3 end = Add(lying, Mul(Sub(fist, lying), held));
+            XMFLOAT3 q[ReinPoints];
+            for (int i = 0; i < ReinPoints; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(ReinPoints - 1);
+                q[i] = Add(bit, Mul(Sub(end, bit), u));
+                q[i].y -= sag * 4 * u * (1 - u);
+            }
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                for (int i = 1; i < ReinPoints - 1; ++i)
+                {
+                    const float u = static_cast<float>(i) / static_cast<float>(ReinPoints - 1);
+                    const HorseRig::Cell* c = r.CellAt(q[i].y, q[i].z);
+                    if (!c || c->Out[s] < 0) continue;
+                    const float need = c->Out[s] + off;
+                    if (q[i].x * side < need) q[i].x += (side * need - q[i].x) * (1 - Smooth(.86f, 1.f, u));   // (by her fist it is hers)
+                }
+                if (pass == 2) break;
+                float was[ReinPoints];
+                for (int i = 0; i < ReinPoints; ++i) was[i] = q[i].x;
+                for (int i = 1; i < ReinPoints - 1; ++i) q[i].x = .25f * was[i - 1] + .5f * was[i] + .25f * was[i + 1];
+            }
+            line.clear();
+            int carried[2] = {HorseRig::Head, HorseRig::Head};
+            float weight[2] = {1, 0};
+            for (int i = 0; i < ReinPoints; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(ReinPoints - 1);
+                if (const HorseRig::Cell* c = r.CellAt(q[i].y, q[i].z))
+                {
+                    carried[0] = c->Joint[0]; carried[1] = c->Joint[1]; weight[0] = c->Weight[0]; weight[1] = c->Weight[1];
+                }
+                else if (u > .5f) { carried[0] = carried[1] = HorseRig::Chest; weight[0] = 1; weight[1] = 0; }
+                const XMVECTOR at = XMLoadFloat3(&q[i]);
+                XMFLOAT3 w;
+                XMStoreFloat3(&w, XMVector3TransformCoord(at, joint[carried[0]]) * weight[0] + XMVector3TransformCoord(at, joint[carried[1]]) * weight[1]);
+                line.push_back(w);
+            }
+            line.front() = Point(bit, joint[HorseRig::Head]);
+            line.back() = Point(end, joint[HorseRig::Chest]);
+            ends[s] = line.back();
+            Strap(line, ReinWide, ReinThick);
+        }
+        if (held > .5f)
+        {   // the bight: from under one fist to under the other, hanging between them
+            line.clear();
+            const XMFLOAT3 a = Add(ends[0], {0, -.025f, 0}), b = Add(ends[1], {0, -.025f, 0});
+            const float drop = (.12f + .04f * (1 - mPull)) * Smooth(.5f, 1.f, held);
+            for (int i = 0; i < BightPoints; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(BightPoints - 1);
+                XMFLOAT3 at = Add(a, Mul(Sub(b, a), u));
+                at.y -= drop * 4 * u * (1 - u);
+                line.push_back(at);
+            }
+            Strap(line, ReinWide, ReinThick);
+        }
+    }
+
+    // A strap along a line: four faces round it, so wide across (its broad faces to the sides of its way) and so thick
+    void NyxaraHorses::Strap(const std::vector<XMFLOAT3>& line, float wide, float thick)
+    {
+        const size_t n = line.size();
+        if (n < 2 || mReinVertices.size() + n * 8 > ReinVertexRoom || mReinIndices.size() + (n - 1) * 24 > ReinIndexRoom) return;
+        const auto first = static_cast<std::uint32_t>(mReinVertices.size());
+        for (size_t i = 0; i < n; ++i)
+        {
+            const XMVECTOR at = XMLoadFloat3(&line[i]);
+            XMVECTOR along = XMLoadFloat3(&line[(std::min)(i + 1, n - 1)]) - XMLoadFloat3(&line[i > 0 ? i - 1 : 0]);
+            along = XMVectorGetX(XMVector3LengthSq(along)) < 1e-12f ? XMVectorSet(0, 0, 1, 0) : XMVector3Normalize(along);
+            XMVECTOR across = XMVector3Cross(along, XMVectorSet(0, 1, 0, 0));
+            across = XMVectorGetX(XMVector3LengthSq(across)) < 1e-8f ? XMVectorSet(1, 0, 0, 0) : XMVector3Normalize(across);
+            const XMVECTOR over = XMVector3Normalize(XMVector3Cross(across, along));
+            const XMVECTOR w = over * (.5f * wide), t = across * (.5f * thick);
+            const XMVECTOR corner[4] = {at + w + t, at + w - t, at - w - t, at - w + t};
+            const XMVECTOR facing[4] = {over, -across, -over, across};
+            for (int f = 0; f < 4; ++f)
+                for (int e = 0; e < 2; ++e)
+                {
+                    DoorwaysGpuDMeshVertex v{};
+                    XMStoreFloat3(&v.Position, corner[(f + e) % 4]);
+                    XMStoreFloat3(&v.Normal, facing[f]);
+                    v.TexCoord = {static_cast<float>(e), static_cast<float>(i)};
+                    XMFLOAT3 a; XMStoreFloat3(&a, along);
+                    v.Tangent = {a.x, a.y, a.z, 1};
+                    mReinVertices.push_back(v);
+                }
+        }
+        for (size_t i = 0; i + 1 < n; ++i)
+            for (std::uint32_t f = 0; f < 4; ++f)
+            {
+                const std::uint32_t k = first + static_cast<std::uint32_t>(i * 8) + f * 2, next = k + 8;
+                for (const std::uint32_t corner : {k, k + 1, next + 1, k, next + 1, next}) mReinIndices.push_back(corner);
+            }
+    }
+
+    // ---- the rings (the Eagle's Ascent)
+    std::wstring NyxaraHorses::RingName(int kind)
+    {
+        return kind == Karabakh ? L"CAUCASIAN HORSE" : kind == Fire ? L"FIRE HORSE" : kind == Frost ? L"FROST HORSE" : KindName(kind);
+    }
+
+    NyxaraHorses::RingWay* NyxaraHorses::RingFor(int kind)
+    {
+        for (auto& r : mRings) if (r.Kind == kind) return &r;
+        return nullptr;
+    }
+
+    const NyxaraHorses::RingWay* NyxaraHorses::RingFor(int kind) const
+    {
+        for (const auto& r : mRings) if (r.Kind == kind) return &r;
+        return nullptr;
+    }
+
+    void NyxaraHorses::Put(WorldState& world, int kind, const XMFLOAT3& at, float yaw)
+    {
+        if (kind < 0 || kind >= KindCount || !mHorses[static_cast<size_t>(kind)].Loaded) return;
+        Horse& h = mHorses[static_cast<size_t>(kind)];
+        h.Pos = at; h.Pos.y = GroundAt(world, at.x, at.z, at.y, at.y);
+        h.Yaw = h.TravelYaw = h.YawWas = yaw;
+        h.Speed = h.Fwd = h.Side = 0; h.Gear = 0; h.Spurred = 0; h.Burst = 0; h.Called = false; h.HasGoal = false;
+        if (RingWay* r = RingFor(kind)) { r->Refused = false; if (mRidden != kind) { r->Home = -1; r->Left = 0; } }
+        if (mRidden == kind)
+        {
+            auto& p = world.MainPlayer;
+            p.Position = h.Pos; p.Yaw = yaw; p.VerticalVelocity = 0;
+            world.MainCamera.Yaw = yaw;
+        }
+    }
+
+    float NyxaraHorses::SpeedOf(int kind) const
+    {
+        return kind >= 0 && kind < KindCount ? mHorses[static_cast<size_t>(kind)].Speed : 0.f;
+    }
+
+    int NyxaraHorses::HomeOf(int kind) const { const RingWay* r = RingFor(kind); return r ? r->Home : -2; }
+    float NyxaraHorses::AlongOf(int kind) const { const RingWay* r = RingFor(kind); return r ? r->AlongNow : -1.f; }
+    float NyxaraHorses::AsideOf(int kind) const { const RingWay* r = RingFor(kind); return r ? r->AsideNow : 0.f; }
+
+    void NyxaraHorses::SetRing(int kind, const std::vector<XMFLOAT3>& line, const Stable& first, const Stable& second, const std::vector<XMFLOAT2>& gaps)
+    {
+        if (kind < 0 || kind >= KindCount || line.size() < 2) return;
+        RingWay r;
+        r.Kind = kind; r.Line = line; r.Gaps = gaps;
+        r.Along.assign(line.size(), 0.f);
+        for (size_t i = 1; i < line.size(); ++i) r.Along[i] = r.Along[i - 1] + std::hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z);
+        r.Stables[0] = first; r.Stables[1] = second;
+        for (int e = 0; e < 2; ++e)
+        {
+            float along = 0, aside = 0, y = 0; XMFLOAT3 dir{};
+            r.Near = 0; OnRing(r, r.Stables[e].Wait, along, aside, dir, y);
+            r.StableAlong[e] = along;
+        }
+        if (r.StableAlong[0] > r.StableAlong[1]) { std::swap(r.Stables[0], r.Stables[1]); std::swap(r.StableAlong[0], r.StableAlong[1]); }
+        if (RingWay* had = RingFor(kind)) *had = std::move(r);
+        else mRings.push_back(std::move(r));
+    }
+
+    void NyxaraHorses::OnRing(RingWay& r, const XMFLOAT3& at, float& along, float& aside, XMFLOAT3& dir, float& lineY)
+    {
+        const int n = static_cast<int>(r.Line.size());
+        int best = std::clamp(r.Near, 0, n - 2); float bestD = 1e30f, bestT = 0;
+        const auto test = [&](int i)
+        {
+            const XMFLOAT3& a = r.Line[static_cast<size_t>(i)]; const XMFLOAT3& b = r.Line[static_cast<size_t>(i + 1)];
+            const float dx = b.x - a.x, dz = b.z - a.z, len2 = (std::max)(dx * dx + dz * dz, 1e-6f);
+            const float t = std::clamp(((at.x - a.x) * dx + (at.z - a.z) * dz) / len2, 0.f, 1.f);
+            const float qx = a.x + dx * t - at.x, qz = a.z + dz * t - at.z, d = qx * qx + qz * qz;
+            if (d < bestD) { bestD = d; best = i; bestT = t; }
+        };
+        // round the last one found (a horse goes a metre or less a frame); the whole line when that is far
+        for (int i = (std::max)(0, r.Near - 12); i <= (std::min)(n - 2, r.Near + 12); ++i) test(i);
+        if (bestD > 64.f) for (int i = 0; i <= n - 2; ++i) test(i);
+        r.Near = best;
+        const XMFLOAT3& a = r.Line[static_cast<size_t>(best)]; const XMFLOAT3& b = r.Line[static_cast<size_t>(best + 1)];
+        const float dx = b.x - a.x, dz = b.z - a.z, len = (std::max)(std::hypot(dx, dz), 1e-3f);
+        dir = {dx / len, 0, dz / len};
+        along = r.Along[static_cast<size_t>(best)] + bestT * len;
+        aside = (at.x - (a.x + dx * bestT)) * dir.z - (at.z - (a.z + dz * bestT)) * dir.x;   // (to its right: (dir.z, -dir.x))
+        lineY = a.y + (b.y - a.y) * bestT;
+        r.AlongNow = along; r.AsideNow = aside;
+    }
+
+    XMFLOAT3 NyxaraHorses::RingPoint(const RingWay& r, float along) const
+    {
+        const size_t n = r.Line.size();
+        if (n == 0) return {};
+        if (along <= r.Along.front()) return r.Line.front();
+        if (along >= r.Along.back()) return r.Line.back();
+        const size_t i = static_cast<size_t>(std::upper_bound(r.Along.begin(), r.Along.end(), along) - r.Along.begin()) - 1;
+        const float t = (along - r.Along[i]) / (std::max)(r.Along[i + 1] - r.Along[i], 1e-4f);
+        const XMFLOAT3& a = r.Line[i]; const XMFLOAT3& b = r.Line[i + 1];
+        return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+    }
+
+    void NyxaraHorses::Home(WorldState& world)
+    {   // she fell (2026-11-28, the owner: "do not dissappear horse before she reaches other side of ring or death"): off any,
+        // and each ring's horse at the stable it was last taken from
+        if (mRidden >= 0 && RingFor(mRidden)) Drop(world);
+        for (RingWay& r : mRings)
+            if (mHorses[static_cast<size_t>(r.Kind)].Loaded) { Stabled(world, r, r.From, true); r.Placed = true; }
+    }
+
+    bool NyxaraHorses::HasGround(const WorldState& world, float x, float z, float nearY) const
+    {
+        if (!world.RuntimeScene) return true;
+        return QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, nearY - 2.5f, nearY + 1.5f).Hit;
+    }
+
+    bool NyxaraHorses::GapAhead(const WorldState& world, const Horse& h, const XMFLOAT3& at) const
+    {   // a gap in its way within LeapAskAhead m of its front: 1.5 m and more on end without ground at its height (the way
+        // may climb or fall half a metre a metre to it; a seam of the way's pieces is no gap)
+        if (!world.RuntimeScene) return false;
+        const XMFLOAT3 f = Ahead(h.TravelYaw);
+        int none = 0;
+        for (float d = .25f; d <= LeapAskAhead; d += .25f)
+        {
+            const float x = at.x + f.x * (h.Nose + d), z = at.z + f.z * (h.Nose + d);
+            const bool ground = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, at.y - 2.5f - .5f * d, at.y + 1.5f + .5f * d).Hit;
+            none = ground ? 0 : none + 1;
+            if (none >= 6) return true;
+        }
+        return false;
+    }
+
+    void NyxaraHorses::Stabled(WorldState& world, RingWay& r, int which, bool now)
+    {
+        Horse& h = mHorses[static_cast<size_t>(r.Kind)];
+        const Stable& st = r.Stables[std::clamp(which, 0, 1)];
+        r.Home = r.From = std::clamp(which, 0, 1); r.Left = -1;
+        h.Called = false;
+        if (now)
+        {
+            h.Pos = st.Wait; h.Pos.y = GroundAt(world, st.Wait.x, st.Wait.z, st.Wait.y, st.Wait.y);
+            h.Yaw = h.TravelYaw = h.YawWas = st.Heading;
+            h.Speed = h.Fwd = h.Side = 0; h.HasGoal = false;
+        }
+        else { h.Goal = st.Wait; h.GoalYaw = st.Heading; h.HasGoal = true; }
+    }
+
+    void NyxaraHorses::LeftAt(WorldState& world, RingWay& r, std::wstring& notice)
+    {
+        const Horse& h = mHorses[static_cast<size_t>(r.Kind)];
+        int at = -1; float best = StableNear;
+        for (int e = 0; e < 2; ++e)
+        {
+            const Stable& st = r.Stables[e];
+            const float d = std::hypot(st.Wait.x - h.Pos.x, st.Wait.z - h.Pos.z);
+            if (d < best && std::abs(st.Wait.y - h.Pos.y) < 4) { best = d; at = e; }
+        }
+        if (at >= 0) { Stabled(world, r, at, false); notice = L"THE " + RingName(r.Kind) + L" IS IN ITS STABLE"; }
+        else { r.Home = -1; r.Left = 0; notice = L"THE " + RingName(r.Kind) + L" WAITS HERE"; }
+    }
+
+    void NyxaraHorses::RingRules(WorldState& world, float dt)
+    {
+        const auto& p = world.MainPlayer;
+        const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
+        for (RingWay& r : mRings)
+        {
+            Horse& h = mHorses[static_cast<size_t>(r.Kind)];
+            if (!h.Loaded) continue;
+            if (!r.Placed) { Stabled(world, r, r.Home, true); r.Placed = true; }
+            {   // (where it is, for the game's tests)
+                float along = 0, aside = 0, y = 0; XMFLOAT3 dir{};
+                OnRing(r, h.Pos, along, aside, dir, y);
+            }
+            const float her = std::hypot(h.Pos.x - p.Position.x, h.Pos.z - p.Position.z);
+            if (mRidden == r.Kind)
+            {   // ridden: by a stable (where G leaves it, as LeftAt judges it), the prompt says she may leave it there
+                bool byStable = false;
+                for (const Stable& st : r.Stables)
+                    byStable = byStable || (std::hypot(st.Wait.x - p.Position.x, st.Wait.z - p.Position.z) < StableNear && std::abs(st.Wait.y - p.Position.y) < 4);
+                if (byStable && mRide == Ride::Seated) mPrompt = L"LEAVE THE " + RingName(r.Kind) + L" IN ITS STABLE";
+                continue;
+            }
+            // left out (2026-11-28, the owner: "do not dissappear horse before she reaches other side of ring or death"), it
+            // waits where she left it; at a stable, there. It waits at whichever end of its ring she comes to without it (it
+            // is far off: brought there unseen)
+            if (r.Home < 0) r.Left += dt;
+            for (int e = 0; e < 2; ++e)
+            {
+                const Stable& st = r.Stables[e];
+                if (e != r.Home && std::hypot(st.Wait.x - p.Position.x, st.Wait.z - p.Position.z) < 70 && std::abs(st.Wait.y - p.Position.y) < 30 && her > 150)
+                { Stabled(world, r, e, true); break; }
+            }
+            // by it, where G gets her up on it (as G judges it in Update: within MountReach of it, at its height, on her
+            // feet): the prompt, as long as she is there (2026-11-28, the owner: "close to horse ,near 1 meter, it should
+            // show nyxara that G lets her ride the horse"; before, words for 2.2 s once she came within 5.1 m of it, gone by
+            // the time she stood by it)
+            if (mRide == Ride::None && her < MountReach && std::abs(h.Pos.y - p.Position.y) < 1.5f && p.IsGrounded && !flying)
+                mPrompt = L"RIDE THE " + RingName(r.Kind);
+        }
     }
 
     void NyxaraHorses::Draw(Renderer& renderer, const XMMATRIX& viewProjection)
@@ -1082,6 +1580,30 @@ namespace Doorways
             renderer.DrawDoorwaysGpuMeshSkinned(h.Mesh, XMLoadFloat4x4(&h.World), viewProjection, h.Palette, m);
         }
         renderer.BindDoorwaysSkinningDisabled();
+        // the reins, while she is on it (getting on, riding, getting down)
+        if (mReinsMade && mFistsKnown && mRidden >= 0 && mRide != Ride::None)
+        {
+            const Horse& h = mHorses[static_cast<size_t>(mRidden)];
+            if (h.Rig.HasBit && h.Texture)
+            {
+                LayReins(h);
+                if (!mReinIndices.empty() &&
+                    renderer.UpdateDoorwaysDynamicGpuMesh(mReinMesh, mReinVertices.data(), static_cast<unsigned int>(mReinVertices.size()), mReinIndices.data(),
+                                                         static_cast<unsigned int>(mReinIndices.size())))
+                {
+                    const XMFLOAT4 leather = ReinLeather[std::clamp(h.Kind, 0, 5)];
+                    Material m{};
+                    m.Diffuse = {leather.x, leather.y, leather.z, 1}; m.DiffuseMap = renderer.mWhiteTextureView.Get();
+                    m.TexTransform = {1, 1, 0, 0}; m.MetallicFactor = leather.w; m.RoughnessFactor = .62f;
+                    m.SpecularColor = {0, 0, 0, 0}; m.DoubleSided = true;
+                    DoorwaysDMeshSubmesh piece{};
+                    piece.StartIndex = 0;
+                    piece.IndexCount = static_cast<decltype(piece.IndexCount)>(mReinIndices.size());
+                    renderer.DrawDoorwaysGpuSubmesh(mReinMesh, piece, XMMatrixIdentity(), viewProjection, m, false, true);
+                    renderer.BindDoorwaysSkinningDisabled();
+                }
+            }
+        }
     }
 
     std::wstring NyxaraHorses::Note() const

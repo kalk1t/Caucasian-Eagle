@@ -37,6 +37,21 @@ namespace Doorways::NyxaraRide
         float Yaw = 0;                                                    // her facing (the horse's)
         float Lean = 0;                                                   // rad her body leans forward (+) over her hips
         float Rise = 0;                                                   // m her hips are over the seat (out of it at a gallop)
+        DirectX::XMFLOAT2 Round[24]{};                                    // how far it reaches out from its middle (its body, saddle and
+        int RoundCount = 0;                                               // cloth), by depth under its seat: (depth, reach) m, deepest last
+        // its reach out (m) so deep under its seat
+        float RoundAt(float depth) const
+        {
+            if (RoundCount <= 0) return 0;
+            if (depth <= Round[0].x) return Round[0].y;
+            for (int k = 1; k < RoundCount; ++k)
+                if (depth <= Round[k].x)
+                {
+                    const float f = (depth - Round[k - 1].x) / (std::max)(1e-4f, Round[k].x - Round[k - 1].x);
+                    return Round[k - 1].y + (Round[k].y - Round[k - 1].y) * f;
+                }
+            return Round[RoundCount - 1].y;
+        }
     };
     // Her getting on or down: how far she is on (0 her own pose, 1 on the horse), and her leap
     struct Blend
@@ -119,10 +134,51 @@ namespace Doorways::NyxaraRide
                     XMStoreFloat3(&mLegFold[s], fold);
                     XMStoreFloat3(&mKneeAxis[s], XMVector3Normalize(XMVector3Cross(along, fold)));
                 }
+                {   // her palm, in her hand's own axes: at bind her palms face forward, the model's +Z (her thumbs' roots are
+                    // on that side of her knuckles, her index fingers outside: 2026-11-27); her hand's length is its Y
+                    XMVECTOR palm = XMVector3Rotate(XMVectorSet(0, 0, 1, 0), XMQuaternionInverse(Model(mArm[s][3])));
+                    palm = palm - along * XMVectorGetY(palm);
+                    palm = XMVectorGetX(XMVector3LengthSq(palm)) < 1e-6f ? XMVectorSet(0, 0, 1, 0) : XMVector3Normalize(palm);
+                    XMStoreFloat3(&mPalm[s], palm);
+                }
                 mUpper[s] = XMVectorGetX(XMVector3Length(At(mArm[s][2]) - At(mArm[s][1])));
                 mFore[s] = XMVectorGetX(XMVector3Length(At(mArm[s][3]) - At(mArm[s][2])));
                 mThigh[s] = XMVectorGetX(XMVector3Length(At(mLeg[s][1]) - At(mLeg[s][0])));
                 mShin[s] = XMVectorGetX(XMVector3Length(At(mLeg[s][2]) - At(mLeg[s][1])));
+            }
+            // her fists closed on the reins: at bind her fingers are straight and her palms forward, so each finger is
+            // curled toward her palm at its three joints, her thumb a little over them (the owner, 2026-11-27: Idle's
+            // first pose, her fingers half open, looked like claws on the reins)
+            mFist.clear();
+            for (int s = 0; s < 2; ++s)
+            {
+                const std::string side = s == 0 ? "LeftHand" : "RightHand";
+                const XMVECTOR palm = XMVector3Rotate(XMLoadFloat3(&mPalm[s]), Model(mArm[s][3]));   // (her model)
+                struct Finger { const char* Name; float Bend[3]; };
+                constexpr Finger digits[5] = {{"Index", {68, 92, 55}}, {"Middle", {74, 95, 55}}, {"Ring", {80, 95, 55}},
+                                              {"Pinky", {86, 95, 55}}, {"Thumb", {0, 22, 34}}};
+                for (const auto& digit : digits)
+                {
+                    int bone[4]{};
+                    bool have = true;
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        bone[k] = find((side + digit.Name + std::to_string(k + 1)).c_str());
+                        have = have && bone[k] >= 0;
+                    }
+                    if (!have) continue;
+                    XMVECTOR axis = XMVector3Cross(XMVector3Normalize(At(bone[3]) - At(bone[0])), palm);   // (turning its length to her palm)
+                    if (XMVectorGetX(XMVector3LengthSq(axis)) < 1e-8f) continue;
+                    axis = XMVector3Normalize(axis);
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const int parent = mParent[static_cast<size_t>(bone[k])];
+                        const XMVECTOR inParent = XMVector3Rotate(axis, XMQuaternionInverse(parent >= 0 ? Model(parent) : XMQuaternionIdentity()));
+                        XMFLOAT4 closed{};
+                        XMStoreFloat4(&closed, XMQuaternionNormalize(Then(LocalBind(bone[k]), About(inParent, XMConvertToRadians(digit.Bend[k])))));
+                        mFist.emplace_back(bone[k], closed);
+                    }
+                }
             }
             mBound = true;
             return true;
@@ -131,7 +187,9 @@ namespace Doorways::NyxaraRide
 
         // pose: her pose as her clip has it (her model's), changed here. picture: her model into the world, as the engine
         // draws her this frame. grip: a pose of hers with her fists closed (her fingers are taken from it), or none.
-        void Pose(const Saddle& sd, const Blend& bl, DirectX::FXMMATRIX picture, DoorwaysSkeletonPose& pose, const DoorwaysSkeletonPose* grip = nullptr) const
+        // fists: where her fists are after it (the world: the middle of each, where a rein goes through it), when given
+        void Pose(const Saddle& sd, const Blend& bl, DirectX::FXMMATRIX picture, DoorwaysSkeletonPose& pose, const DoorwaysSkeletonPose* grip = nullptr,
+                  DirectX::XMFLOAT3* fists = nullptr) const
         {
             using namespace DirectX;
             if (!mBound || pose.LocalJoints.size() != mLocal.size()) return;
@@ -204,6 +262,9 @@ namespace Doorways::NyxaraRide
             }
             evaluate();   // (her shoulders and hips where her back now has them)
             const XMVECTOR rightM = way(R);
+            const auto toWorld = [&](FXMVECTOR m) { return XMVector3TransformCoord(XMVectorSetW(m, 1), picture); };
+            const XMVECTOR seatAt = load(sd.Seat);
+            const XMVECTOR hipsNow = toWorld(A(mHips));   // (her hips this frame: on their way to the seat while she gets on)
             // ---- her legs: her feet in the stirrups, her knees forward and out round its barrel
             for (int s = 0; s < 2; ++s)
             {
@@ -211,13 +272,46 @@ namespace Doorways::NyxaraRide
                 const XMVECTOR out = s == 0 ? -R : R;                               // (world: her left foot on its left)
                 const XMVECTOR outM = s == 0 ? -rightM : rightM;
                 const XMVECTOR tread = load(sd.Stirrup[s]);
+                // (outside its side: its body, its saddle and its cloth reach out further than its stirrups hang; her boots and
+                //  greaves LegRound round her leg's middle; 2026-11-27, her legs went through the fire horse's cloth)
+                const auto clearOf = [&](FXMVECTOR world) {   // m her leg's outside is beyond its side there (< 0: in it)
+                    const float depth = XMVectorGetX(XMVector3Dot(seatAt - world, U));
+                    return XMVectorGetX(XMVector3Dot(world - seatAt, out)) - sd.RoundAt(depth) - LegRound;
+                };
                 XMVECTOR ankleWorld = tread + U * .075f - F * .05f;
-                if (bl.Tuck > 0) ankleWorld = XMVectorLerp(ankleWorld, load(sd.Seat) + out * .35f + F * .25f + U * .05f, bl.Tuck);   // (knees up in the leap)
+                if (const float in = clearOf(ankleWorld); in < 0) ankleWorld = ankleWorld - out * in;
+                if (bl.Tuck > 0) ankleWorld = XMVectorLerp(ankleWorld, seatAt + out * .35f + F * .25f + U * .05f, bl.Tuck);   // (knees up in the leap)
+                // getting on or down, her foot goes from where her own pose has it to where it rides, her knee's way with it, and
+                // her leg reaches for it; each foot on its own side of her hips (the owner, 2026-11-27: her legs criss-crossed as
+                // she got on: they were turned between her own pose's and the seat's, and from its left side its left stirrup
+                // was to the right of her left foot)
+                const float getOn = w;   // (eased already: she is slow off the ground and slow into the seat)
                 const XMVECTOR hip = A(l[0]);
+                const XMVECTOR ownAnkle = A(l[2]);   // (her own pose's, from her hips where they are now)
+                ankleWorld = XMVectorLerp(toWorld(ownAnkle), ankleWorld, getOn);
+                // (from the first moment: her own leap brings her feet together at once; she stands with them about as far apart)
+                if (const float apart = XMVectorGetX(XMVector3Dot(ankleWorld - hipsNow, out)); apart < FootApart)
+                    ankleWorld = ankleWorld + out * (FootApart - apart);
                 const XMVECTOR ankle = place(ankleWorld);
-                const XMVECTOR pole = way(F * .8f + out * .6f);
-                XMVECTOR end;
-                const XMVECTOR knee = Reach(hip, ankle, mThigh[s], mShin[s], pole, end);
+                XMVECTOR ownPole = A(l[1]) - hip;   // (her own knee's way off the line from her hip to her ankle)
+                {
+                    const XMVECTOR alongLeg = XMVector3Normalize(ownAnkle - hip);
+                    ownPole = ownPole - alongLeg * XMVectorGetX(XMVector3Dot(ownPole, alongLeg));
+                    ownPole = XMVectorGetX(XMVector3LengthSq(ownPole)) < 1e-8f ? way(F) : XMVector3Normalize(ownPole);
+                }
+                // her knee forward and out round it: further out until her knee, her shin and the low of her thigh are clear
+                XMVECTOR end{}, knee{};
+                for (int wider = 0; wider <= 4; ++wider)
+                {
+                    const float o = .25f * static_cast<float>(wider);
+                    XMVECTOR pole = XMVectorLerp(ownPole, way(F * (.8f - .55f * o) + out * (.6f + .5f * o)), getOn);
+                    pole = XMVectorGetX(XMVector3LengthSq(pole)) < 1e-8f ? way(F) : XMVector3Normalize(pole);
+                    // (her knee always a little to its own side: 2026-11-27, her feet apart, her own leap's knees crossed)
+                    if (const float side = XMVectorGetX(XMVector3Dot(pole, outM)); side < KneeOut) pole = pole + outM * (KneeOut - side);
+                    knee = Reach(hip, ankle, mThigh[s], mShin[s], pole, end);
+                    if (clearOf(toWorld(knee)) >= 0 && clearOf(toWorld(XMVectorLerp(knee, end, .5f))) >= 0 && clearOf(toWorld(XMVectorLerp(hip, knee, .75f))) >= 0)
+                        break;
+                }
                 const XMVECTOR upper = XMVector3Normalize(knee - hip);
                 XMVECTOR lower = end - knee;
                 lower = XMVectorGetX(XMVector3LengthSq(lower)) < 1e-10f ? upper : XMVector3Normalize(lower);
@@ -232,20 +326,20 @@ namespace Doorways::NyxaraRide
                 const XMVECTOR sole = XMVector3Normalize(up * std::cos(heel) - toe * std::sin(heel));
                 toe = XMVector3Normalize(toe * std::cos(heel) + up * std::sin(heel));
                 const XMVECTOR foot = Then(Model(l[2]), Align(fwd0, up0, toe, sole));
-                set(l[0], mix(l[0], thigh));
-                set(l[1], mix(l[1], shin));
+                set(l[0], thigh);   // (her legs are always reached for: at the start for her own pose's feet, on their own sides)
+                set(l[1], shin);
                 set(l[2], mix(l[2], foot));
                 if (mDress[s][0] >= 0) pose.LocalJoints[static_cast<size_t>(mDress[s][0])].Rotation = pose.LocalJoints[static_cast<size_t>(l[0])].Rotation;
                 if (mDress[s][1] >= 0) pose.LocalJoints[static_cast<size_t>(mDress[s][1])].Rotation = pose.LocalJoints[static_cast<size_t>(l[1])].Rotation;
             }
-            // ---- her arms: her hands on the reins before her, her elbows back and a little out
+            // ---- her arms: her hands on the reins before her, her elbows back by her sides
             for (int s = 0; s < 2; ++s)
             {
                 const int* a = mArm[s];
                 const XMVECTOR out = s == 0 ? -R : R;
                 const XMVECTOR shoulder = A(a[1]);
                 const XMVECTOR hand = place(load(sd.Rein[s]));
-                const XMVECTOR pole = way(-F * .6f - U * .55f + out * .45f);
+                const XMVECTOR pole = way(-F * .6f - U * .55f + out * .2f);   // (2026-11-27: .45 out set her forearms across)
                 XMVECTOR end;
                 const XMVECTOR elbow = Reach(shoulder, hand, mUpper[s], mFore[s], pole, end);
                 const XMVECTOR upper = XMVector3Normalize(elbow - shoulder);
@@ -259,19 +353,52 @@ namespace Doorways::NyxaraRide
                 const XMVECTOR foreLocal = Then(LocalBind(a[2]), About(XMLoadFloat3(&mElbowAxis[s]), elbowAngle - mElbowBind[s]));
                 const XMVECTOR foreModel = Then(foreLocal, M(a[1]));
                 set(a[2], mix(a[2], foreModel));
+                // her fist upright on its rein: her knuckles on along the rein to its mouth, her wrist a little bent toward
+                // it, her palm to her other hand and a little down, so her thumb is on top (the owner, 2026-11-27: her
+                // hands went on from her forearms, toward each other, and looked crossed)
+                const XMVECTOR rein = way(F * .92f - U * .38f);
+                const XMVECTOR length = XMVector3Normalize(lower * .45f + rein * .55f);
+                const XMVECTOR palm = way(-out * .94f - U * .34f);
+                set(a[3], mix(a[3], Aimed(length, palm, XMLoadFloat3(&mPalm[s]))));
             }
-            // ---- her fingers closed on the reins, as her fists are on guard (2026-11-27: her hands open, palms up, looked
-            //      held out to something, not holding)
-            if (grip && grip->LocalJoints.size() == n)
+            // ---- her fingers closed on the reins: her fists (mFist), else as her fists are on guard (2026-11-27: her hands
+            //      open, palms up, looked held out to something, not holding)
+            if (!mFist.empty())
+                for (const auto& [joint, closed] : mFist)
+                {
+                    auto& fingerTurn = pose.LocalJoints[static_cast<size_t>(joint)].Rotation;
+                    XMStoreFloat4(&fingerTurn, XMQuaternionSlerp(XMLoadFloat4(&fingerTurn), XMLoadFloat4(&closed), w));
+                }
+            else if (grip && grip->LocalJoints.size() == n)
                 for (const int j : mFingers)
                 {
                     auto& fingerTurn = pose.LocalJoints[static_cast<size_t>(j)].Rotation;
                     XMStoreFloat4(&fingerTurn, XMQuaternionSlerp(XMLoadFloat4(&fingerTurn), XMLoadFloat4(&grip->LocalJoints[static_cast<size_t>(j)].Rotation), w));
                 }
+            // ---- where her fists are: along her hand from her wrist, toward her palm (the reins go through them)
+            if (fists)
+            {
+                evaluate();
+                for (int s = 0; s < 2; ++s)
+                {
+                    const int hand = mArm[s][3];
+                    const XMVECTOR along = XMVector3Rotate(XMVectorSet(0, 1, 0, 0), M(hand));
+                    const XMVECTOR palmNow = XMVector3Rotate(XMLoadFloat3(&mPalm[s]), M(hand));
+                    XMStoreFloat3(&fists[s], toWorld(A(hand) + along * FistAlong + palmNow * FistIn));
+                }
+            }
         }
 
-        // how high her hips joint is over what she sits on (m)
-        static constexpr float HipOverSeat = .1f;
+        // how high her hips joint is over what she sits on (m: 2026-11-27, at .1 she sat down in the saddle, her hips hidden)
+        static constexpr float HipOverSeat = .12f;
+        // where a rein goes through her fist: so far along her hand from her wrist, and toward her palm (m)
+        static constexpr float FistAlong = .07f, FistIn = .02f;
+        // how far her leg's outside is from its middle at her knee and shin (her boots and greaves; m)
+        static constexpr float LegRound = .07f;
+        // how far each foot is at least to its own side of her hips' middle (m)
+        static constexpr float FootApart = .14f;
+        // how far each knee bends at least to its own side (of the way it bends: 0 straight on, 1 straight out)
+        static constexpr float KneeOut = .35f;
 
       private:
         static DirectX::XMVECTOR Then(DirectX::FXMVECTOR first, DirectX::FXMVECTOR second) { return DirectX::XMQuaternionMultiply(first, second); }
@@ -334,9 +461,10 @@ namespace Doorways::NyxaraRide
         int mHips = -1, mSpine[3]{-1, -1, -1}, mNeck = -1, mHead = -1;
         int mArm[2][4]{}, mLeg[2][4]{}, mDress[2][2]{};
         std::vector<int> mParent, mFingers;
+        std::vector<std::pair<int, DirectX::XMFLOAT4>> mFist;   // her fingers' joints and their turns (local) closed on the reins
         std::vector<DirectX::XMFLOAT4> mLocal, mModel;   // bind: local and model turns
         std::vector<DirectX::XMFLOAT3> mAt;              // bind: places (model)
-        DirectX::XMFLOAT3 mArmFold[2]{}, mElbowAxis[2]{}, mLegFold[2]{}, mKneeAxis[2]{};
+        DirectX::XMFLOAT3 mArmFold[2]{}, mElbowAxis[2]{}, mLegFold[2]{}, mKneeAxis[2]{}, mPalm[2]{};
         float mElbowBind[2]{}, mUpper[2]{}, mFore[2]{}, mThigh[2]{}, mShin[2]{};
     };
 }

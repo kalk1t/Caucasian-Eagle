@@ -111,6 +111,7 @@
     <ClCompile Include="src\Wayside.cpp" />
     <ClCompile Include="src\AscentGrass.cpp" />
     <ClCompile Include="src\AscentTrees.cpp" />
+    <ClCompile Include="src\CityFolk.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\CaucasianEagleGame.h" />
@@ -120,6 +121,7 @@
     <ClInclude Include="src\NyxaraFlight.h" />
     <ClInclude Include="src\NyxaraSoul.h" />
     <ClInclude Include="src\NyxaraHorse.h" />
+    <ClInclude Include="src\CityFolk.h" />
     <ClInclude Include="src\NyxaraRide.h" />
     <ClInclude Include="src\NyxaraLooks.h" />
     <ClInclude Include="src\NyxaraEquipment.h" />

@@ -365,7 +365,7 @@ namespace Doorways
         // apart m apart toward its right, each facing yaw. RideKey (the lab's T; the game's G once chosen): on the horse
         // by her, down from it, or hers called to her. While she rides the horse moves her (her own keys, her moves, her
         // fights and her flight are its), and she sits it, posed on it by code (NyxaraRide.h).
-        bool LoadHorses(Renderer& renderer, std::string& error);
+        bool LoadHorses(Renderer& renderer, std::string& error, unsigned kinds = 0);   // (kinds: bit k loads kind k; 0: all six)
         void PlaceHorses(const WorldState& world, DirectX::XMFLOAT3 at, float yaw, float apart);
         void RideKey();
         void SetHorseKind(int kind);              // hers: the one called
@@ -384,7 +384,22 @@ namespace Doorways
         DirectX::XMFLOAT3 HorseAt(int kind) const;
         float HorseYaw(int kind) const;
         std::wstring RideNote() const;            // (the lab's panel)
+        std::wstring RidePrompt() const;          // what G does where she stands, as long as she does (NyxaraHorses::Prompt)
         std::string RideLog() const;              // (a log's line)
+        // The Eagle's Ascent's rings (2026-11-27, the owner): a horse ridden along one ring only, kept at a stable at each
+        // of its ends (where it waits, facing along the ring): NyxaraHorses::SetRing. Trample: what its hooves break.
+        // gaps: its way's gaps (m along its line, m wide), for its leaps aimed over them. HorsesHome: she fell (each ring's
+        // horse at the stable it was taken from).
+        void SetHorseRing(int kind, const std::vector<DirectX::XMFLOAT3>& line, DirectX::XMFLOAT3 firstWait, float firstHeading,
+                          DirectX::XMFLOAT3 secondWait, float secondHeading, const std::vector<DirectX::XMFLOAT2>& gaps);
+        void HorsesHome(WorldState& world);
+        void SetHorseTrample(std::function<void(const DirectX::XMFLOAT3& at, float yaw, float reach)> trample);
+        int HorseHome(int kind) const;            // (its tests: the stable it waits at, -1 out on its ring, -2 none)
+        float HorseAlong(int kind) const;         // (m along its ring)
+        float HorseAside(int kind) const;         // (m right of its way's middle)
+        int RiddenHorse() const;                  // (-1: none)
+        void PutRingHorse(WorldState& world, int kind, DirectX::XMFLOAT3 at, float yaw);   // (tests: NyxaraHorses::Put)
+        float HorseSpeed(int kind) const;         // (tests: m/s it is asked to go)
 
     private:
         struct Body;                        // her pose and her moves (NyxaraKit.cpp)

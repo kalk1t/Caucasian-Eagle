@@ -34,6 +34,7 @@ import model_qa                       # the QA gate: art/refine/qa_report.txt
 QA_REPORT = os.path.join(REPO, "art", "refine", "qa_report.txt")
 
 M, P, L, H = "art/monsters/meshy/out", "art/props/meshy/out", "art/mountain/meshy/out", "art/horses/meshy/out"
+S, T, Y = "art/stables/meshy/out", "art/towers/meshy/out", "art/cliffcities/meshy/out"
 # name: folder, triangle budget, sharp angle (degrees), fragment share, ground (stand it on y = 0), note
 ASSETS = {
     # creatures: skin and cloth, soft normals; small ones need fewer triangles than giants seen close
@@ -60,6 +61,24 @@ ASSETS = {
     "Rashi":      (H + "/rashi_3d",      34000, 50, .003, True,  "winged horse: keep the feathers and wing tips"),
     "FireHorse":  (H + "/fire_3d",       32000, 45, .002, True,  "fire horse: flames of the mane and tail are islands, keep them"),
     "FrostHorse": (H + "/frost_3d",      32000, 40, .002, True,  "frost horse: icicles are islands, keep them crisp"),
+    # the horses' stables at the rings' ends (2026-11-27): buildings, hard edges; stood on y = 0
+    "StableCaucasian": (S + "/caucasian_3d", 30000, 35, .004, True, "stone and timber: hard edges, the blankets on its rail"),
+    "StableFire":      (S + "/fire_3d",      30000, 35, .002, True, "basalt and iron: the flames on its ridge are islands, keep them"),
+    "StableFrost":     (S + "/frost_3d",     30000, 35, .002, True, "ice and timber: icicles are islands, keep them"),
+    # the rings' towers by their ways (2026-11-27): tall buildings against the rock; stood on y = 0
+    "TowerStone":      (T + "/stone_3d",     26000, 35, .004, True, "dry-laid stone, a timber gallery: hard edges"),
+    "TowerFire":       (T + "/fire_3d",      26000, 35, .002, True, "basalt and iron, spikes on its crown: keep them"),
+    "TowerFrost":      (T + "/frost_3d",     26000, 35, .002, True, "ice in a timber frame, icicles: keep them"),
+    # the cliff cities' buildings (2026-11-27): a city stands 15 to 25 of them, the houses many times over: fewer triangles
+    "CityStoneHouse":  (Y + "/stone_house_3d", 16000, 35, .004, True, "dry-laid stone, a timber balcony: hard edges"),
+    "CityStoneRow":    (Y + "/stone_row_3d",   20000, 35, .004, True, "stone arches under a timber gallery: keep the rails"),
+    "CityStoneHall":   (Y + "/stone_hall_3d",  24000, 35, .004, True, "dressed stone, a slender tower: hard edges"),
+    "CityFireHouse":   (Y + "/fire_house_3d",  16000, 35, .002, True, "basalt and iron: keep its chimney and balcony"),
+    "CityFireRow":     (Y + "/fire_row_3d",    20000, 35, .002, True, "forge house: the brazier's flames are islands, keep them"),
+    "CityFireHall":    (Y + "/fire_hall_3d",   24000, 35, .002, True, "basalt hall, spikes on its ridge: keep them"),
+    "CityFrostHouse":  (Y + "/frost_house_3d", 16000, 35, .002, True, "ice in a timber frame, icicles: keep them"),
+    "CityFrostRow":    (Y + "/frost_row_3d",   20000, 35, .002, True, "a timber gallery hung with icicles: keep them"),
+    "CityFrostHall":   (Y + "/frost_hall_3d",  24000, 35, .002, True, "ice hall in a timber frame, its portal"),
 }
 HORSES = {"Tushetian", "Kabardian", "Karabakh", "Rashi", "FireHorse", "FrostHorse"}
 

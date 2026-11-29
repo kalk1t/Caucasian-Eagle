@@ -178,7 +178,9 @@ namespace CaucasianEagle
                     const float yaw = std::atan2(dx, dz);
                     const int count = 3 + static_cast<int>(Hash(id, 3) * 2.999f);
                     const float first = Hash(id, 4) < .5f ? 1.f : -1.f;
-                    const float aside[] = {cave ? (std::max)(.7f, half - .75f) : 3.4f, cave ? (std::max)(.6f, half - 1.1f) : 4.6f, cave ? (std::max)(.6f, half - .5f) : 2.6f};
+                    // (beside the main trail; on a ring on the way itself, 2026-11-27: its horse runs through them and they break)
+                    const float aside[] = {cave ? (std::max)(.7f, half - .75f) : trail ? 3.4f : 1.2f, cave ? (std::max)(.6f, half - 1.1f) : trail ? 4.6f : .5f,
+                                           cave ? (std::max)(.6f, half - .5f) : trail ? 2.6f : 1.8f};
                     std::vector<Jar> group;
                     for (int side = 0; side < 2 && group.size() < 3; ++side)
                         for (const float off : aside)

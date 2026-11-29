@@ -38,8 +38,9 @@ namespace CaucasianEagle
         void Show(const DirectX::XMFLOAT3& her);
         void Hide() { Open = false; mDragging = false; }
 
-        // A place on the map. Kind picks its sign; Title and Line are what the pointer over it shows.
-        enum Kind { Nest, NestSaved, Boss, BossBeaten, Group, CaveGroup, Summit, Start };
+        // A place on the map. Kind picks its sign; Title and Line are what the pointer over it shows; Count: a group's
+        // creatures, a city's or a stable's colour (0 the winds' city's, 1 fire's, 2 frost's: EaglesAscent::CliffCity).
+        enum Kind { Nest, NestSaved, Boss, BossBeaten, Group, CaveGroup, Summit, Start, City, Stable };
         struct Mark { DirectX::XMFLOAT3 P{}; Kind What = Group; std::wstring Title, Line; int Count = 0; };
         struct Data
         {

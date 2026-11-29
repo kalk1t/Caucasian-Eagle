@@ -48,6 +48,37 @@ namespace CaucasianEagle
         struct Zone { float From = 0; std::string Name; };                         // a zone begins at a height
         struct Fly { std::string Kind; float From = 0, To = 0; bool Done = false; }; // a stretch only wings cross (metres along the trail)
         struct Moment { std::string Name; DirectX::XMFLOAT3 P{}; };                  // a named place
+        // The rings' stables and gaps (2026-11-27, testing/MapLab/cliffway.py): records "stable <ring> <end> x y z yaw height
+        // waitx waity waitz heading <model>" (end 0 the one nearer the ring's start; its horse waits at Wait, facing
+        // Heading) and "ringgap <ring> <m along> x y z <width> <heading> <walk|gorge>" (a break in the way to leap).
+        struct RingStable { int Ring = 0, End = 0; DirectX::XMFLOAT3 P{}, Wait{}; float Yaw = 0, Height = 0, Heading = 0; std::string Model; };
+        struct RingGap { int Ring = 0; float Along = 0, Width = 0, Heading = 0; DirectX::XMFLOAT3 P{}; std::string Kind; };
+        // A tower's stair (records "towerstair", 2026-11-28, the owner: "the towers i want to be enterable and make circle
+        // stairs in each to walk up and we should be able to reach top"; testing/MapLab/towerinside.py builds them): its
+        // style; its shaft's axis (X, Z); the heights of its floor, its top floor and its ceiling; the shaft's radius and its
+        // newel's; a turn's rise; the angle round the axis (from +Z toward +X: x = sin, z = cos) of its first step's front,
+        // and its steps, climbing that way round, each rising (Top - Floor) / Steps; before its door outside, on the ground;
+        // the way the tower faces out (its door's way); where its top is (out of its top doorway on the balcony or the
+        // deck; the fire tower's: its top room's floor)
+        struct TowerStair
+        {
+            std::string Style; float X = 0, Z = 0, Floor = 0, Top = 0, Ceiling = 0, R = 0, Newel = 0, Turn = 0, Start = 0; int Steps = 0;
+            DirectX::XMFLOAT3 Door{}, TopAt{}; float Yaw = 0;
+            float Rise() const { return Steps > 0 ? (Top - Floor) / static_cast<float>(Steps) : 0.f; }
+            float Sweep() const { return Steps > 0 && Top > Floor ? (Top - Floor) / Turn * 6.2831853f : 0.f; }   // rad from its first step to its last's end
+            // the stair's walking height at an angle Turned (rad) round from its first step's front (from 0 to Sweep())
+            float At(float turned) const { return (std::min)(Floor + .5f * Rise() + Turn * turned / 6.2831853f, Top); }
+        };
+        // The cliff cities (testing/MapLab/cliffcity.py): records "city <ring> <side> <m along> x y z <terraces> <style>" (P:
+        // the way's point at its middle; style stone, fire or frost). Middle: the middle of its buildings, Buildings: how
+        // many (found at load, of the Landmarks/CliffCity models within 220 m), where both maps mark it (2026-11-28, the
+        // owner: "i cant see it on map M or M+tab"). Its name and its colour's index (0 the winds', 1 fire's, 2 frost's).
+        struct CliffCity
+        {
+            int Ring = 0, Side = 1, Levels = 0, Buildings = 0; float Along = 0; DirectX::XMFLOAT3 P{}, Middle{}; std::string Style;
+            const wchar_t* Name() const { return Style == "fire" ? L"City of Fire" : Style == "frost" ? L"City of Frost" : L"City of the Winds"; }
+            int Tint() const { return Style == "fire" ? 1 : Style == "frost" ? 2 : 0; }
+        };
         static constexpr float TrailStep = 4.f;   // m between the data file's trail samples
         static constexpr float FarPlane = 14000.f;   // the camera's far plane on this map, m: the summit must be in view from the shore
         // Her jump on the mountain (2026-11-18, the owner: "the jump is so weak"): 9.5 m/s against the engine's 18 m/s2 is
@@ -114,6 +145,9 @@ namespace CaucasianEagle
         int HideModels(const std::string& name, const DirectX::XMFLOAT3& p, float radius, bool hidden);
         // the nearest placed model of that name within radius of p: its place and height (false: none)
         bool FindModel(const std::string& name, const DirectX::XMFLOAT3& p, float radius, DirectX::XMFLOAT3& at, float& height) const;
+        // the i-th model the map places (false past the last): its name, its point, its yaw, and as drawn its half width
+        // (its x), half depth (its z) and height (the Map Lab's city test walks at the cities' buildings)
+        bool PlacedModel(size_t i, std::string& name, DirectX::XMFLOAT3& p, float& yaw, float& halfX, float& halfZ, float& height) const;
         // light: 0 day, 1 dawn, 2 night. fog: 0 clear air, 1 haze (the map's own, Gate 4), 2 thick fog.
         static void StyleEnvironment(EnvironmentSettings& environment, int light, int fog);
 
@@ -187,6 +221,19 @@ namespace CaucasianEagle
         std::vector<Flight> Flights;
         std::vector<Fly> FlyStretches;
         std::vector<Moment> Moments;
+        std::vector<RingStable> RingStables;
+        std::vector<RingGap> RingGaps;
+        std::vector<CliffCity> CliffCities;
+        std::vector<TowerStair> TowerStairs;
+        // A cliff city's way up (records "citywalk": its city, its side, its points from the street to its last terrace),
+        // walked by the Map Lab's city test (-Cities)
+        struct CityWalk { int City = 0, Side = 0; std::vector<DirectX::XMFLOAT3> P; };
+        std::vector<CityWalk> CityWalks;
+        // The cliff cities' houses (the map's Landmarks/CliffCity props, after LoadModels): each one's city (CliffCities' index,
+        // the nearest within 220 m; -1 none), the middle of its foot, its facing (its front looks along (sin Yaw, cos Yaw)), its
+        // height and its half width and half depth, m (CityFolk stands its workers at their fronts)
+        struct CityHouse { int City = -1; DirectX::XMFLOAT3 P{}; float Yaw = 0, Height = 0, HalfWidth = 0, HalfDepth = 0; };
+        std::vector<CityHouse> CityHouses() const;
         std::vector<Updraft> Updrafts;
         std::vector<Wind> Winds;
         float Summit = 0, TrailLength = 0;
@@ -216,6 +263,7 @@ namespace CaucasianEagle
         std::vector<std::string> mPropNames;
         std::vector<PropModel> mPropModels;
         std::vector<Prop> mProps;
+        std::vector<DirectX::XMFLOAT3> mPaved;   // (records "paved x z r": the cliff cities' paving, no grass grows there)
         std::vector<float> mLand; float mLandX = 0, mLandZ = 0, mLandStep = 1; int mLandNx = 0, mLandNz = 0;
         // Optional second grid (record "heights ... 2"): at each point the lowest walkable ground in the cells round it.
         // The carved rock lies up to 20 m under the land's grid on a steep face, and its ledges are ground (Gate 5).

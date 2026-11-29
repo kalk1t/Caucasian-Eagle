@@ -34,6 +34,31 @@ namespace CaucasianEagle
         constexpr float PropNear = 520, PropFar = 3200, PropBig = 9;   // m: small models are drawn to PropNear, models taller than PropBig to PropFar
     }
 
+    std::vector<EaglesAscent::CityHouse> EaglesAscent::CityHouses() const
+    {
+        std::vector<CityHouse> out;
+        for (const auto& prop : mProps)
+        {
+            const auto m = static_cast<size_t>(prop.Model);
+            if (m >= mPropNames.size() || mPropNames[m].rfind("Landmarks/CliffCity/", 0) != 0) continue;
+            CityHouse h; h.P = prop.P; h.Yaw = prop.Yaw; h.Height = prop.Height;
+            if (m < mPropModels.size())
+            {
+                const auto& model = mPropModels[m];
+                const float s = prop.Height / std::max(.01f, model.Max.y - model.Min.y);
+                h.HalfWidth = .5f * (model.Max.x - model.Min.x) * s; h.HalfDepth = .5f * (model.Max.z - model.Min.z) * s;
+            }
+            float best = 220.f;
+            for (size_t c = 0; c < CliffCities.size(); ++c)
+            {
+                const float d = std::hypot(prop.P.x - CliffCities[c].P.x, prop.P.z - CliffCities[c].P.z);
+                if (d < best) { best = d; h.City = static_cast<int>(c); }
+            }
+            out.push_back(h);
+        }
+        return out;
+    }
+
     bool EaglesAscent::Load(const std::filesystem::path& path, std::string& error)
     {
         std::ifstream file(path);
@@ -122,7 +147,37 @@ namespace CaucasianEagle
             }
             else if (word == "moment") { Moment m; in >> m.Name >> m.P.x >> m.P.y >> m.P.z; std::replace(m.Name.begin(), m.Name.end(), '_', ' '); Moments.push_back(m); }
             else if (word == "trail") { XMFLOAT3 p; in >> p.x >> p.y >> p.z; Trail.push_back(p); }
+            else if (word == "stable")
+            {
+                RingStable s;
+                if (in >> s.Ring >> s.End >> s.P.x >> s.P.y >> s.P.z >> s.Yaw >> s.Height >> s.Wait.x >> s.Wait.y >> s.Wait.z >> s.Heading >> s.Model)
+                    RingStables.push_back(s);
+            }
+            else if (word == "ringgap")
+            {
+                RingGap g;
+                if (in >> g.Ring >> g.Along >> g.P.x >> g.P.y >> g.P.z >> g.Width >> g.Heading >> g.Kind) RingGaps.push_back(g);
+            }
+            else if (word == "city")
+            {
+                CliffCity c;
+                if (in >> c.Ring >> c.Side >> c.Along >> c.P.x >> c.P.y >> c.P.z >> c.Levels >> c.Style) { c.Middle = c.P; CliffCities.push_back(c); }
+            }
             else if (word == "tread") { Tread r; if (in >> r.X >> r.Z >> r.Ax >> r.Az >> r.Along >> r.Across >> r.Top) mTreads.push_back(r); }
+            else if (word == "towerstair")
+            {
+                TowerStair t;
+                if (in >> t.Style >> t.X >> t.Z >> t.Floor >> t.Top >> t.Ceiling >> t.R >> t.Newel >> t.Turn >> t.Start >> t.Steps
+                       >> t.Door.x >> t.Door.y >> t.Door.z >> t.Yaw >> t.TopAt.x >> t.TopAt.y >> t.TopAt.z && t.Steps > 0 && t.Turn > 0 && t.R > t.Newel)
+                    TowerStairs.push_back(t);
+            }
+            else if (word == "paved") { XMFLOAT3 c; if (in >> c.x >> c.y >> c.z) mPaved.push_back(c); }
+            else if (word == "citywalk")
+            {
+                CityWalk c; int n = 0;
+                if (in >> c.City >> c.Side >> n) for (int i = 0; i < n; ++i) { XMFLOAT3 q; if (!(in >> q.x >> q.y >> q.z)) break; c.P.push_back(q); }
+                if (c.P.size() >= 2) CityWalks.push_back(std::move(c));
+            }
             else if (word == "ring")
             {
                 int n = 0; std::vector<XMFLOAT3> r;
@@ -169,6 +224,15 @@ namespace CaucasianEagle
         }
         if (Summit <= 0) for (const auto& s : Stations) Summit = std::max(Summit, s.P.y);
         ModelCount = static_cast<int>(mProps.size());
+        for (auto& c : CliffCities)
+        {   // (its buildings' middle and how many: the Landmarks/CliffCity models within 220 m of its point)
+            XMFLOAT3 sum{}; int n = 0;
+            for (const auto& prop : mProps)
+                if (mPropNames[static_cast<size_t>(prop.Model)].rfind("Landmarks/CliffCity/", 0) == 0 && std::hypot(prop.P.x - c.P.x, prop.P.z - c.P.z) < 220.f)
+                { sum.x += prop.P.x; sum.y += prop.P.y; sum.z += prop.P.z; ++n; }
+            if (n) c.Middle = {sum.x / static_cast<float>(n), sum.y / static_cast<float>(n), sum.z / static_cast<float>(n)};
+            c.Buildings = n;
+        }
         CaveEnds();
         { auto trees = path; trees.replace_extension(".trees"); LoadTrees(trees); }   // (absent: no trees hold her)
         return true;
@@ -1270,6 +1334,7 @@ namespace CaucasianEagle
             const float r = .5f * std::hypot(model.Max.x - model.Min.x, model.Max.z - model.Min.z) * scale;
             if (r > .3f) out.push_back({prop.P.x, prop.P.z, r + .4f});
         }
+        out.insert(out.end(), mPaved.begin(), mPaved.end());     // (the cliff cities' streets and terraces: x, z, r)
         return out;
     }
 
@@ -1289,6 +1354,20 @@ namespace CaucasianEagle
             prop.Hidden = hidden; ++count;
         }
         return count;
+    }
+
+    bool EaglesAscent::PlacedModel(size_t i, std::string& name, XMFLOAT3& p, float& yaw, float& halfX, float& halfZ, float& height) const
+    {
+        if (i >= mProps.size()) return false;
+        const auto& prop = mProps[i];
+        name = mPropNames[static_cast<size_t>(prop.Model)]; p = prop.P; yaw = prop.Yaw; halfX = halfZ = height = 0;
+        if (static_cast<size_t>(prop.Model) < mPropModels.size())
+        {
+            const auto& model = mPropModels[static_cast<size_t>(prop.Model)];
+            const float scale = prop.Height > 0 ? prop.Height / std::max(model.Max.y - model.Min.y, 1e-4f) : 1.f;
+            halfX = .5f * (model.Max.x - model.Min.x) * scale; halfZ = .5f * (model.Max.z - model.Min.z) * scale; height = (model.Max.y - model.Min.y) * scale;
+        }
+        return true;
     }
 
     bool EaglesAscent::FindModel(const std::string& name, const XMFLOAT3& p, float radius, XMFLOAT3& at, float& height) const

@@ -12,6 +12,7 @@
 #include "MountainView.h"
 #include "HerShowcase.h"
 #include "AscentMap.h"
+#include "CityFolk.h"
 
 #include <array>
 #include <filesystem>
@@ -59,6 +60,15 @@ namespace CaucasianEagle
         void Climb(Doorways::DoorwaysGameHost& host, float dt);
         void Evidence(const WorldState& world, const char* event);
         void StartCreatures();                     // the placing model's creatures on their lines (Journey::SetMountainLines)
+        // What used to be done in the climb's first frame, done as the program starts (2026-11-28, the owner: "make sure the
+        // game loads when .exe file is starting and not when we start game"): the groups around the way placed on the
+        // ground, the engine's steep walls and her flying body's solid found, the clay jars laid, the townspeople placed,
+        // her gear's look put on. CAUCASIAN_EAGLE_LOAD_AT_PLAY=1: in the first frame, as before (a test's baseline).
+        void ReadyAtStart(Doorways::DoorwaysGameHost& host);
+        void ShowGear(Doorways::DoorwaysGameHost& host);   // her gear's look and light (NyxaraLooks, NyxaraKit), mGearShown
+        void PlaceAroundNow(Doorways::DoorwaysGameHost& host);   // the groups around the way on the ground, the creatures on their lines
+        int mFrames = 0;                           // frames of the climb so far (the load's log)
+        bool mLoadTest = false; float mLoadClock = -1;   // (CAUCASIAN_EAGLE_LOAD_TEST=1: Play pressed for the load's log, and out)
         void LoadSave();                           // the last nest and the beaten (AscentSaveFileName)
         void WriteSave() const;
         void NewClimb(Doorways::DoorwaysGameHost& host);   // from the shore, the nests and the beaten forgotten
@@ -150,6 +160,30 @@ namespace CaucasianEagle
         // air, onto her feet. SOUL_PASS or SOUL_FAIL; with CAUCASIAN_EAGLE_TOUR_SHOTS, pictures of the first three places
         // (and of her window, with her soul away).
         void SoulTest(Doorways::DoorwaysGameHost& host, float dt);
+        // CAUCASIAN_EAGLE_DEMO=16: her horses on their rings: taken at a ring's first stable (G), ridden, every gap
+        // leapt, one refused at its brink, the end of the ring held, given back at its last stable (G); jars broken by
+        // its hooves (RideTest). ride.tsv beside the evidence.
+        void RideTest(Doorways::DoorwaysGameHost& host, float dt);
+        // her horses by ring (NyxaraHorses' kinds): the Karabakh, called the Caucasian horse here, on the first; the fire
+        // horse on the second; the frost horse on the third (the owner, 2026-11-27)
+        static constexpr int RingHorseCount = 3;
+        static constexpr int RingHorse[RingHorseCount] = {2, 4, 5};
+        bool mRideTest = false; int mRideBad = 0, mRideRing = 0, mRideStep = -1, mRideGap = 0, mRideJars = 0, mRideRingJars = 0, mRideLeapt = 0, mRideOnce = 0;
+        bool mRideRefused = false, mRideJumped = false; float mRideClock = 0, mRideAside = 0, mRideStill = 0, mRideFrom = 0, mRideBest = 0, mRideLeapFrom = 0, mRideLeapAt = 0, mRideLand = 0, mRideAskFrom = 0;
+        float mRideSide = 0, mRideOff = 0, mRideOffAt = 50, mRideOffFor = 48; DirectX::XMFLOAT3 mRideLeftAt{};   // (its ride off its way; where she left it)
+        bool mRideJoined = false;   // (its horse on its way since it was taken: how far it strays counted from then)
+        std::string mRideWhy;
+        std::filesystem::path mRideShots; std::string mRideShotName; float mRideShotWait = 0;   // (ride-test.ps1 -Shots: pictures with the HUD, taken by its runner)
+        // CAUCASIAN_EAGLE_DEMO=17: the cliff cities' townspeople (FolkTest). In each city she stands by the foot of its first
+        // stairway, looking up at it, and then on a terrace of it (pictures, with CAUCASIAN_EAGLE_TOUR_SHOTS); for 14 s every one
+        // of its people is watched: on the map's walkable ground (within 0.35 m, nine checks in ten), never in a house, its moves
+        // changing, the carriers and the head walking (3 m at least). Then she stands 2.4 m before one at its place, and it
+        // must turn to her (within 30 degrees) in 3 s; and three of them at their places, of kinds not pictured yet, are
+        // pictured near (she 4.3 m off: not met). folk.tsv beside the evidence; FOLK_PASS or FOLK_FAIL.
+        void FolkTest(Doorways::DoorwaysGameHost& host, float dt);
+        bool mFolkTest = false; int mFolkBad = 0, mFolkCity = 0, mFolkStep = -1, mFolkGreet = -1, mFolkShot = 0; float mFolkClock = 0, mFolkCheck = 0;
+        std::vector<int> mFolkShown;   // (its portraits: whom, by the city)
+        std::vector<int> mFolkChecks, mFolkOff, mFolkInHouse, mFolkClips0; std::vector<float> mFolkWalked0;
         bool mSoulTest = false; int mSoulBad = 0, mSoulPlace = 0, mSoulStep = -1, mSoulOnce = 0, mSoulShort = 0, mSoulQuads = 0;
         float mSoulEvery = 400, mSoulFrom = 60, mSoulAlong = -1, mSoulClock = 0, mSoulYaw = 0, mSoulWay = 0, mSoulApart = 0, mSoulBack = 0, mSoulMiss = 0;
         DirectX::XMFLOAT3 mSoulStart{}, mSoulAt{}, mSoulWas{}; std::string mSoulWhy, mSoulOutOf; float mSoulHeld = 0, mSoulRest = 0;
@@ -217,8 +251,34 @@ namespace CaucasianEagle
         Wayside mWayside; bool mWaysideOn = false;
         AscentGrass mGrass;   // the grass fields (2026-11-20)
         AscentTrees mTrees;   // the trees near the path as 3D models (0.5.2)
+        CityFolk mFolk; bool mFolkOn = false;   // the cliff cities' townspeople (2026-11-28; CAUCASIAN_EAGLE_FOLK=0: none)
+        // The towers' stairs (2026-11-28, the owner: "the towers i want to be enterable and make circle stairs in each to
+        // walk up and we should be able to reach top"; the map's TowerStairs). In a tower's shaft, on foot: on its stair,
+        // going (W, or S stepping back), she is turned along it, up it or down it as she faces (her own A and D could not
+        // turn her round a stair 1.8 to 3.3 m across at her pace), and the view goes round with her; she goes at most
+        // TowerTurnRate round its axis a second, on its floors at most TowerRoomSpeed; the camera close behind her inside
+        // the shaft (its pivot toward the newel, as far from the lining as it can be), the ground under it not raising it,
+        // out of the stair as drawn (TowerCameraClear from it), its near plane TowerNearZ. Out of it all is as it was.
+        void TowerStairs(Doorways::DoorwaysGameHost& host, float dt, bool allowed);
+        int mTowerIn = -1; bool mTowerOnStair = false; float mTowerAngle = 0, mTowerFollowWas = -1, mTowerLiftWas = 0, mTowerSide = 0, mTowerPivot = 0;
+        float mTowerNearWas = -1, mTowerPivotY = 0; bool mTowerPivotSet = false;   // (the camera's near plane outside; her height as the engine's camera follows it)
+        // CAUCASIAN_EAGLE_DEMO=18: the towers' test (TowerTest). Each tower (CAUCASIAN_EAGLE_TOWERS: "all", or their numbers):
+        // she is put before its door, walks in, to its stair's foot and up it as a player does (W held: the stair turns
+        // her), out to its top (its top doorway's balcony or deck; the fire tower's top room); the first of each style she
+        // also walks back down and out of its door. A stall (no 0.3 m won in 4 s), the shaft left or a step taking too
+        // long fails it. tower.tsv beside the evidence (each tower's times; how often the camera was out of the shaft, and how
+        // often its near plane cut the stair); TOWER_PASS or TOWER_FAIL; pictures at the door,
+        // on the stair, at the top floor and at the top (CAUCASIAN_EAGLE_TOUR_SHOTS).
+        void TowerTest(Doorways::DoorwaysGameHost& host, float dt);
+        bool mTowerTest = false; int mTowerBad = 0, mTowerPick = 0, mTowerStep = -1; float mTowerClock = 0, mTowerBest = 0, mTowerGain = 0, mTowerTook = 0, mTowerLongest = 0;
+        std::vector<int> mTowerList; std::vector<std::string> mTowerDone; bool mTowerDown = false; int mTowerCamOut = 0, mTowerCamCut = 0, mTowerCamIn = 0;
+        float mTowerCutLeast = 0, mTowerCutMost = 0;   // (how far under its top her feet were where the camera cut the stair)
+        int mTowerUnderTurn = 0; float mTowerLiftLeast = 0, mTowerLiftMost = 0, mTowerLiftSum = 0, mTowerBackLeast = 0, mTowerBackMost = 0;   // (a turn over her)
+        std::vector<std::string> mTowerTrace; size_t mTowerTraceAt = 0; bool mTowerWasUp = true;   // (the tower test: her last frames in a shaft)
+        int mTowerWay = 0, mTowerKey = 0; float mTowerOff = 0;   // (her way on a stair, 1 up it, -1 down it, as she set off, and the key she set off with; how long she has been off it)
         bool mGrowthOpen = false; float mGrowthFade = 0, mGrowthFlash = 0; int mGrowthRow = 0, mGrowthFlashRow = -1, mFormShown = 0;
         float mSavedMark = 0;                      // the "SAVED" mark's seconds left
+        std::wstring mRidePrompt; float mRidePromptFade = 0;   // what G does by her horse (NyxaraKit::RidePrompt): its words kept while it fades
         std::filesystem::path mSavePath; bool mSaveTest = false;
         bool mTrace = false;                       // CAUCASIAN_EAGLE_MAP_LOG set: the creatures' and nests' events go to the evidence file too
         // the creatures' tour (Tour)

@@ -41,6 +41,11 @@ foreach ($splat in 'splat_a', 'splat_b') {   # the ground's splat for the terrai
     $file = [IO.Path]::ChangeExtension($data, ".$splat.dds")
     if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination (Join-Path $to "Maps\$As.$splat.dds") -Force }
 }
+if ($As -eq 'EaglesAscent') {   # the detailed map's picture (Tab) made anew from it (2026-11-28, the owner: "make sure when we
+    # update map the current map view M are also updated"): art/map/build_ascent_map.py, its land, paint, trees, cities
+    & python (Join-Path $repo 'art\map\build_ascent_map.py')
+    if ($LASTEXITCODE -ne 0) { throw "The detailed map's picture failed (art\map\build_ascent_map.py: $LASTEXITCODE)" }
+}
 $size = (Get-ChildItem -LiteralPath (Join-Path $to 'Compiled') -Recurse -File | Where-Object { $_.FullName -match [regex]::Escape($Scene) } | Measure-Object Length -Sum).Sum
 Write-Host ("Copied $Map ($Scene) into game\assets: {0:N0} MB compiled, data file Maps\$As.txt" -f ($size / 1MB))
 

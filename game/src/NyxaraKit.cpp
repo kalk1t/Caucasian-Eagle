@@ -4403,6 +4403,29 @@ namespace Doorways
         }
         // One clip at one time, eased in from whatever she was doing when the clip changed; during a cut on the move
         // her legs are the gait's (Legs) and her spine takes up the difference of the hips.
+        // On her back her swords are carried by her chest, whatever her arms do (2026-11-19). The clips key them against
+        // her hands so that they lie on her back as the clip moves her arms; but through every change of clip her arms are
+        // not where the clip has them, and her swords slid 10-18 cm over her back at every start and stop. So too while her
+        // hands go to her back or come away empty, and on a horse (2026-11-27: her hands at its reins took a sword with them,
+        // and it lay level over her shoulder, its point before her face): again after her body is posed on it.
+        void KeepSwordsOnBack(DoorwaysSkeletonPose& out) const
+        {
+            std::string whyNot;
+            if (InHand || !HasBack || Spine2 < 0 || !EvaluateDoorwaysSkeletonPoseMatrices(Skeleton, out, &whyNot)) return;
+            for (int k = 0; k < 2; ++k)
+            {
+                const int j = SwordJoint[k];
+                if (j < 0) continue;
+                const int parent = Skeleton.Joints[static_cast<size_t>(j)].ParentIndex;
+                if (parent < 0) continue;
+                const XMMATRIX want = XMLoadFloat4x4(&SwordOnBack[k]) * XMLoadFloat4x4(&out.ModelSpaceMatrices[static_cast<size_t>(Spine2)]);
+                XMVECTOR sc, q, t;
+                if (!XMMatrixDecompose(&sc, &q, &t, want * XMMatrixInverse(nullptr, XMLoadFloat4x4(&out.ModelSpaceMatrices[static_cast<size_t>(parent)])))) continue;
+                XMStoreFloat3(&out.LocalJoints[static_cast<size_t>(j)].Translation, t);
+                XMStoreFloat4(&out.LocalJoints[static_cast<size_t>(j)].Rotation, XMQuaternionNormalize(q));
+            }
+        }
+
         bool Compose(const WorldState& world, const std::string& name, float time, float dt, DoorwaysSkeletonPose& out, std::string* error)
         {
             if (!Sample(name, time, out, error)) return false;
@@ -4617,22 +4640,8 @@ namespace Doorways
             // her wrists no further than a wrist bends, while her swords are in her hands (HoldWrists)
             WristHeld = std::clamp(WristHeld + (InHand ? 1.f : -1.f) * (std::max)(0.f, dt) / WristTakes, 0.f, 1.f);
             HoldWrists(out, WristHeld * WristHeld * (3 - 2 * WristHeld));
-            // On her back her swords are carried by her chest, whatever her arms do (2026-11-19). The clips key them
-            // against her hands so that they lie on her back as the clip moves her arms; but through every change of
-            // clip her arms are not where the clip has them, and her swords slid 10-18 cm over her back at every start
-            // and stop. So too while her hands go to her back or come away empty.
+            KeepSwordsOnBack(out);
             std::string whyNot;
-            if (!InHand && HasBack && EvaluateDoorwaysSkeletonPoseMatrices(Skeleton, out, &whyNot))
-                for (int k = 0; k < 2; ++k)
-                {
-                    const int j = SwordJoint[k], parent = Skeleton.Joints[j].ParentIndex;
-                    if (parent < 0) continue;
-                    const XMMATRIX want = XMLoadFloat4x4(&SwordOnBack[k]) * XMLoadFloat4x4(&out.ModelSpaceMatrices[Spine2]);
-                    XMVECTOR sc, q, t;
-                    if (!XMMatrixDecompose(&sc, &q, &t, want * XMMatrixInverse(nullptr, XMLoadFloat4x4(&out.ModelSpaceMatrices[parent])))) continue;
-                    XMStoreFloat3(&out.LocalJoints[j].Translation, t);
-                    XMStoreFloat4(&out.LocalJoints[j].Rotation, XMQuaternionNormalize(q));
-                }
             // A sword taken or let go is not at once where its new holder has it (2026-11-19): it was, and jumped there
             // (16 to 24 cm, and turned). Where her hands go the handles' way (ReachArms) the sword is taken where it
             // lies and goes on from there: nothing jumps. Otherwise (no way known: a rig without the reach pose) the
@@ -4749,9 +4758,10 @@ namespace Doorways
     NyxaraKit::~NyxaraKit() = default;
 
     // ---- her horses (NyxaraHorse.h)
-    bool NyxaraKit::LoadHorses(Renderer& renderer, std::string& error)
+    bool NyxaraKit::LoadHorses(Renderer& renderer, std::string& error, unsigned kinds)
     {
         if (!mHorses) mHorses = std::make_unique<NyxaraHorses>();
+        mHorses->SetWanted(kinds);
         if (mHorses->Load(renderer, error)) return true;
         mHorses.reset();
         return false;
@@ -4774,7 +4784,24 @@ namespace Doorways
     XMFLOAT3 NyxaraKit::HorseAt(int kind) const { return mHorses ? mHorses->At(kind) : XMFLOAT3{}; }
     float NyxaraKit::HorseYaw(int kind) const { return mHorses ? mHorses->YawOf(kind) : 0.f; }
     std::wstring NyxaraKit::RideNote() const { return mHorses ? mHorses->Note() : std::wstring(); }
+    std::wstring NyxaraKit::RidePrompt() const { return mHorses ? mHorses->Prompt() : std::wstring(); }
     std::string NyxaraKit::RideLog() const { return mHorses ? mHorses->Log() : std::string(); }
+    void NyxaraKit::SetHorseRing(int kind, const std::vector<XMFLOAT3>& line, XMFLOAT3 firstWait, float firstHeading, XMFLOAT3 secondWait, float secondHeading,
+                                 const std::vector<XMFLOAT2>& gaps)
+    {
+        if (!mHorses) return;
+        NyxaraHorses::Stable a, b;
+        a.Wait = firstWait; a.Heading = firstHeading; b.Wait = secondWait; b.Heading = secondHeading;
+        mHorses->SetRing(kind, line, a, b, gaps);
+    }
+    void NyxaraKit::HorsesHome(WorldState& world) { if (mHorses) mHorses->Home(world); }
+    void NyxaraKit::SetHorseTrample(std::function<void(const XMFLOAT3& at, float yaw, float reach)> trample) { if (mHorses) mHorses->SetTrample(std::move(trample)); }
+    int NyxaraKit::HorseHome(int kind) const { return mHorses ? mHorses->HomeOf(kind) : -2; }
+    float NyxaraKit::HorseAlong(int kind) const { return mHorses ? mHorses->AlongOf(kind) : -1.f; }
+    float NyxaraKit::HorseAside(int kind) const { return mHorses ? mHorses->AsideOf(kind) : 0.f; }
+    int NyxaraKit::RiddenHorse() const { return mHorses ? mHorses->Ridden() : -1; }
+    void NyxaraKit::PutRingHorse(WorldState& world, int kind, XMFLOAT3 at, float yaw) { if (mHorses) mHorses->Put(world, kind, at, yaw); }
+    float NyxaraKit::HorseSpeed(int kind) const { return mHorses ? mHorses->SpeedOf(kind) : 0.f; }
 
     float NyxaraKit::Random()
     {
@@ -7971,7 +7998,11 @@ namespace Doorways
                     b.RideGripTried = true;
                     if (!b.Sample("Idle", 0, b.RideGrip, nullptr)) b.RideGrip.LocalJoints.clear();
                 }
-                if (composed) mHorses->PoseRider(world, b.Skeleton, pose, b.RideGrip.LocalJoints.empty() ? nullptr : &b.RideGrip);
+                if (composed)
+                {
+                    mHorses->PoseRider(world, b.Skeleton, pose, b.RideGrip.LocalJoints.empty() ? nullptr : &b.RideGrip);
+                    b.KeepSwordsOnBack(pose);   // (her hands went to its reins: her swords stay on her back)
+                }
             }
             float toward = std::numeric_limits<float>::quiet_NaN();
             {   // the nearest creature within LookFar of her and not behind her (a third of a turn either way)

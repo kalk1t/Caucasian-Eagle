@@ -39,6 +39,10 @@ _logs/
 art/monsters/meshy/out/
 art/props/meshy/out/
 art/horses/meshy/out/
+art/stables/meshy/out/
+art/towers/meshy/out/
+art/cliffcities/meshy/out/
+art/people/meshy/out/
 art/tools/task_log.jsonl
 art/world/export/*.glb
 art/world/export/textures/

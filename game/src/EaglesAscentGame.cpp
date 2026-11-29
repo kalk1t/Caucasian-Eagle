@@ -54,6 +54,19 @@ namespace CaucasianEagle
             const DWORD size = GetEnvironmentVariableA(name, value, sizeof(value));
             return size > 0 && size < sizeof(value) ? std::string(value) : std::string();
         }
+        // The load's log (CAUCASIAN_EAGLE_LOAD_LOG=<file>; tools/load-test.ps1): the seconds since the program began, and
+        // what was done then (what Prepare loads, the start screen, Play, the climb's first frames)
+        void LoadMark(const std::string& what)
+        {
+            static const std::string file = Env("CAUCASIAN_EAGLE_LOAD_LOG");
+            if (file.empty()) return;
+            FILETIME made{}, gone{}, kernel{}, user{}, now{};
+            if (!GetProcessTimes(GetCurrentProcess(), &made, &gone, &kernel, &user)) return;
+            GetSystemTimePreciseAsFileTime(&now);
+            const auto ticks = [](const FILETIME& f) { return (static_cast<unsigned long long>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+            const double seconds = static_cast<double>(ticks(now) - ticks(made)) * 1e-7;
+            std::ofstream(file, std::ios::app) << std::fixed << std::setprecision(3) << seconds << '\t' << what << '\n';
+        }
     }
 
     bool EaglesAscentRequested()
@@ -82,7 +95,9 @@ namespace CaucasianEagle
 
     bool EaglesAscentGame::Prepare(DoorwaysGameHost& host, std::string& error)
     {
+        LoadMark("prepare begins (the engine and the map's scene are loaded)");
         if (!mMap.Load(ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
+        LoadMark("prepare: the map's data");
         // its Eagle Nests, bosses and creatures (before its models: the nests are models too)
         if (const auto placing = ResolveDoorwaysRuntimePath(AscentCreaturesFile); std::filesystem::exists(placing) && !mMap.LoadCreatures(placing, error))
         {
@@ -102,6 +117,7 @@ namespace CaucasianEagle
             mLooksOn = NyxaraLooks::Count() >= 3;
         }
         PrepareNyxaraControls(host);   // the road's controls, camera and controller buttons
+        LoadMark("prepare: her body and her looks");
         auto& session = GameSession();
         session.FreeFlightCeiling = 0;                         // no ceiling: the mountain is 4 km high
         session.FastMultiplier = FootRunSpeed / FootSpeed;     // she starts on foot
@@ -128,10 +144,21 @@ namespace CaucasianEagle
             if (!mChart.Load(host.Render, why)) OutputDebugStringA(("[EAGLES ASCENT] " + why + "\n").c_str());
         }
         if (!GetNyxaraKit().Initialize(host.Render, host.WorldRender, host.World, error)) { error = "Nyxara combat kit: " + error; return false; }
+        LoadMark("prepare: the pictures, the detailed map, her kit");
         if (!mMap.LoadModels(host.Render, error)) { error = "The Eagle's Ascent: " + error; return false; }
+        LoadMark("prepare: the map's models");
         if (!mWayside.Load(host.Render, error)) { error = "The Eagle's Ascent's clay jars: " + error; return false; }
         if (!mGrass.Initialize(host.Render, mMap, ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
         if (!mTrees.Initialize(host.Render, ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
+        LoadMark("prepare: the jars, the grass, the trees");
+        if (Env("CAUCASIAN_EAGLE_FOLK") != "0")
+        {   // the cliff cities' townspeople (2026-11-28, CityFolk): placed once the map's scene is there; none made, none
+            std::string why;
+            mFolk.Load(host.Render, why);
+            mFolkOn = mFolk.Loaded();
+            if (!why.empty()) OutputDebugStringA(("[EAGLES ASCENT] townspeople: " + why + "\n").c_str());
+            LoadMark("prepare: the townspeople");
+        }
         mMap.HealOnVisit = false;   // (0.5: nothing heals her but potions)
         GetNyxaraKit().SetOnFoot(true);
         // her blows break the clay jars beside the road (Wayside)
@@ -139,6 +166,41 @@ namespace CaucasianEagle
         {
             if (mWaysideOn && mWayside.Laid()) Collect(mWayside.Strike(from, yaw, reach, arc));
         });
+        // her three horses (2026-11-27, the owner: "take 3 horses ... so each horse only walk one round path"): the Caucasian
+        // horse on the first ring, the fire horse on the second, the frost horse on the third, each kept at a stable at
+        // each of its ring's ends (the map's "stable" records); G takes one there and leaves it at either; its hooves break
+        // the clay jars it runs through. Ridden as the Character Lab's first way, REINS (the owner's choice). A ring
+        // without both its stables has no horse. CAUCASIAN_EAGLE_HORSES=0: none (a test's baseline).
+        if (!mMap.RingStables.empty() && Env("CAUCASIAN_EAGLE_HORSES") != "0")
+        {
+            unsigned kinds = 0;
+            const EaglesAscent::RingStable* ends[RingHorseCount][2] = {};
+            for (const auto& s : mMap.RingStables)
+                if (s.Ring >= 0 && s.Ring < RingHorseCount && s.End >= 0 && s.End < 2 && s.Ring < static_cast<int>(mMap.Rings().size())) ends[s.Ring][s.End] = &s;
+            for (int r = 0; r < RingHorseCount; ++r) if (ends[r][0] && ends[r][1]) kinds |= 1u << RingHorse[r];
+            std::string why;
+            if (kinds != 0 && GetNyxaraKit().LoadHorses(host.Render, why, kinds))
+            {
+                GetNyxaraKit().SetRideWay(0);
+                for (int r = 0; r < RingHorseCount; ++r)
+                    if (ends[r][0] && ends[r][1])
+                    {
+                        std::vector<XMFLOAT2> gaps;   // (its leaps are aimed over them)
+                        for (const auto& g : mMap.RingGaps) if (g.Ring == r) gaps.push_back({g.Along, g.Width});
+                        GetNyxaraKit().SetHorseRing(RingHorse[r], mMap.Rings()[static_cast<size_t>(r)], ends[r][0]->Wait, ends[r][0]->Heading, ends[r][1]->Wait,
+                                                    ends[r][1]->Heading, gaps);
+                    }
+                GetNyxaraKit().SetHorseTrample([this](const XMFLOAT3& at, float yaw, float reach)
+                {
+                    if (!mWaysideOn || !mWayside.Laid()) return;
+                    const auto gain = mWayside.Strike(at, yaw, reach, 359.f);
+                    if (mRideTest) { mRideJars += gain.Jars; mRideRingJars += gain.Jars; }
+                    Collect(gain);
+                });
+            }
+            else if (kinds != 0) OutputDebugStringA(("[EAGLES ASCENT] her horses: " + why + "\n").c_str());
+            LoadMark("prepare: her horses");
+        }
         // her feet on the stair treads as drawn (she walks the ramp under them); this game lives as long as the program
         GetNyxaraKit().SetFootGround([this](float x, float z, float nearY) { return mMap.TreadTop(x, z, nearY); });
         GetNyxaraKit().SetStairTread([this](float x, float z, float top, float& cx, float& cz, float& ax, float& az) { return mMap.TreadCenter(x, z, top, cx, cz, ax, az); });
@@ -161,6 +223,12 @@ namespace CaucasianEagle
         mCameraTest = Env(DemoEnvironmentVariable) == "13";  // the camera's pitch swept along the way (CameraTest)
         mSideWalk = Env(DemoEnvironmentVariable) == "14";    // she runs off the way to both sides along it (SideWalk)
         mSoulTest = Env(DemoEnvironmentVariable) == "15";    // her soul (Q) at places along the way (SoulTest)
+        mRideTest = Env(DemoEnvironmentVariable) == "16";    // her horses on their rings (RideTest)
+        if (mRideTest) mRideShots = Env("CAUCASIAN_EAGLE_RIDE_SHOTS");   // (ride-test.ps1 -Shots: where its runner puts its pictures)
+        mFolkTest = Env(DemoEnvironmentVariable) == "17";    // the cliff cities' townspeople (FolkTest)
+        mTowerTest = Env(DemoEnvironmentVariable) == "18";   // the towers' stairs, each climbed to its top (TowerTest)
+        mLoadTest = Env("CAUCASIAN_EAGLE_LOAD_TEST") == "1"; // (the load's log: Play pressed by itself, and out: tools/load-test.ps1)
+        if (mLoadTest) GameSession().Unattended = true;     // (its window is not in front: the climb runs all the same)
         if (!Env(DemoEnvironmentVariable).empty()) mSlowMs = std::clamp(std::atoi(Env("CAUCASIAN_EAGLE_SLOW_MS").c_str()), 0, 200);   // (a test's slow frames)
         mTrees.SeeThroughOff = Env("CAUCASIAN_EAGLE_CAMERA_OLD") == "1";   // (tests: the trees as they were before 2026-11-22)
         mLog = Env(AscentLogEnvironmentVariable);
@@ -252,10 +320,11 @@ namespace CaucasianEagle
         if (const std::string gear = Env("CAUCASIAN_EAGLE_GEAR"); !gear.empty()) mSavedGrowth.Gear = std::atoi(gear.c_str());   // (a test's gear)
         mGrowth = mSavedGrowth; AscentGrowth::Clamp(mGrowth); mFormShown = AscentGrowth::Form(mGrowth);
         mWaysideOn = !mSmoke && !mClimb && !mTour;   // (the map's and the creatures' tests: no jars)
-        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mQuestTest && !mCameraTest && !mSideWalk && !mSoulTest;   // (the quests' test counts its creatures itself: none to come at her while it stands still)
+        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mQuestTest && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest;   // (the quests' test counts its creatures itself: none to come at her while it stands still)
         if (mCreaturesOn)
         {
             if (!mCreatures.InitializeMountain(host.Render, error)) { error = "The Eagle's Ascent's creatures: " + error; return false; }
+            LoadMark("prepare: the creatures");
             mCreatures.SetMountainTracing(mTrace);
             StartCreatures();
             // the Eagle at Amiran's court is the last boss now: his statue there is not drawn (beaten, he is not there either)
@@ -317,13 +386,23 @@ namespace CaucasianEagle
             mFlairBlue = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "blue";   // (to compare: before her first gear SKY WHEEL in her own blue, as it was for a day)
             mFlairThird = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "third";
         }
-        if (mNature || mShowTest || mQuestTest || mBossFilm) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
-        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mQuestTest || mBossFilm || mCameraTest || mSideWalk || mSoulTest)
+        if (mNature || mShowTest || mQuestTest || mBossFilm || mFolkTest || mTowerTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
+        if (mRideTest)
+        {   // (a new climb, its save beside its evidence)
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "ride.sav"; mSaveTest = true; }
+            std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
+            mGrowth = mSavedGrowth;
+        }
+        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mQuestTest || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest)
         {
             session.Unattended = true;
             std::ofstream(mLog) << "seconds\tevent\tstation\tx\ty\tz\tgrounded\tmissing_ground\tflight\n";
             host.StartGame();
         }
+        // what waited for the climb's first frame, done now (ReadyAtStart; CAUCASIAN_EAGLE_LOAD_AT_PLAY=1: as before)
+        if (Env("CAUCASIAN_EAGLE_LOAD_AT_PLAY") != "1") ReadyAtStart(host);
+        LoadMark("prepare: done");
         OutputDebugStringA("[PASS] Caucasian Eagle: the Eagle's Ascent is prepared.\n");
         return true;
     }
@@ -1552,6 +1631,594 @@ namespace CaucasianEagle
     // The soul test (CAUCASIAN_EAGLE_DEMO=15): her soul, Q (THREAD STEP), at places along the way (EaglesAscentGame.h).
     // Its steps, each on its own clock: stood on the way; (the first place) Q in flight; settled; Q, her leaving; her run
     // on; (the first place) her window opened and closed; Q, her way back; on her feet; (the first place) put at a nest.
+    // Unattended (CAUCASIAN_EAGLE_DEMO=16): her horses on their rings. For each ring with both its stables: she is put by
+    // its first stable's horse and takes it (G); rides 150 m of the way, steered along its middle (W, A and D); then before
+    // each of its gaps in turn (put 55 m short of it, she on it): cantering on, Space 2 to 6 m before its brink: it must
+    // land beyond with her on it; at the second gap first without Space: it must stop at the brink, not go over; then put
+    // 60 m short of the last stable, ridden past it: the ring's end must hold it within 7 m of the stable's door; G there:
+    // given back (its stable the last). The jars its hooves break are counted: none on a ring is a failure; nor may it
+    // stray more than 2.6 m from the way's middle. G's prompt is read before each G and once she is 160 m from her horse:
+    // RIDE THE ... by it, nothing on it at a gap or far from it, LEAVE THE ... IN ITS STABLE on it by its last stable
+    // (CAUCASIAN_EAGLE_RIDE_SHOTS: the runner takes pictures, the HUD too, by its horse and at its last stable). ride.tsv:
+    // a line a step; RIDE_PASS or RIDE_FAIL at its end.
+    // The cliff cities' townspeople's test (CAUCASIAN_EAGLE_DEMO=17; EaglesAscentGame.h: FolkTest)
+    void EaglesAscentGame::FolkTest(DoorwaysGameHost& host, float dt)
+    {
+        auto& world = host.World; auto& session = GameSession();
+        session.ScriptedMove = 0; session.ScriptedFast = false;
+        if (mClock < 3) return;
+        host.Combat.RestorePlayerHealth(world, 10000);
+        const auto table = std::filesystem::path(mLog).parent_path() / "folk.tsv";
+        const auto row = [&](const std::string& line) { std::ofstream(table, std::ios::app) << line << '\n'; };
+        const auto finish = [&]()
+        {
+            row(mFolkBad == 0 ? "FOLK_PASS" : "FOLK_FAIL\tbad=" + std::to_string(mFolkBad));
+            Evidence(world, mFolkBad == 0 ? "FOLK_PASS" : "FOLK_FAIL");
+            mFolkTest = false; PostQuitMessage(mFolkBad == 0 ? 0 : 2);
+        };
+        const auto groundNear = [&](float x, float z, float nearY, float& y)
+        {
+            if (!world.RuntimeScene) return false;
+            const auto hit = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, nearY - .8f, nearY + .8f);
+            if (!hit.Hit) return false;
+            y = hit.GroundY; return true;
+        };
+        const int people = mFolk.Count();
+        if (mFolkStep < 0)
+        {
+            if (!mFolkOn || !mFolk.Placed())
+            {
+                if (mClock < 9) return;
+                std::ofstream(table, std::ios::trunc) << "what\tvalues\n";
+                row(std::string("NO_TOWNSPEOPLE\tloaded=") + (mFolk.Loaded() ? "yes" : "no")); ++mFolkBad; finish(); return;
+            }
+            std::ofstream(table, std::ios::trunc) << "what\tvalues\n";
+            for (const auto& line : mFolk.PlaceReport) row(line);
+            row("people\t" + std::to_string(people));
+            if (people < 15) { ++mFolkBad; row("TOO_FEW"); }
+            mFolkStep = 0; mFolkCity = 0; mFolkClock = 0;
+            return;
+        }
+        if (mFolkCity >= static_cast<int>(mMap.CliffCities.size())) { finish(); return; }
+        const EaglesAscent::CityWalk* stair = nullptr;
+        for (const auto& w : mMap.CityWalks) if (w.City == mFolkCity && w.P.size() >= 14) { stair = &w; break; }
+        if (!stair) { row("city\t" + std::to_string(mFolkCity) + "\tNO_STAIRWAY"); ++mFolkBad; ++mFolkCity; return; }
+        const bool first = mFolkClock < dt * .5f + 1e-4f;
+        mFolkClock += dt;
+        const auto ofCity = [&](int i) { return mFolk.Look(i).City == mFolkCity; };
+        const auto city = std::to_string(mFolkCity);
+        if (mFolkStep == 0)
+        {   // by the foot of its first stairway, 5 m out, looking up at it; its people watched for 14 s
+            const XMFLOAT3 foot = stair->P[0], up = stair->P[3];
+            float dx = foot.x - up.x, dz = foot.z - up.z; const float l = std::max(.01f, std::hypot(dx, dz)); dx /= l; dz /= l;
+            XMFLOAT3 at{foot.x + dx * 5, foot.y, foot.z + dz * 5};
+            if (!groundNear(at.x, at.z, foot.y, at.y)) at = foot;
+            const float yaw = std::atan2(-dx, -dz);
+            if (first)
+            {
+                Put(host, at, yaw);
+                mFolkChecks.assign(static_cast<size_t>(people), 0); mFolkOff.assign(static_cast<size_t>(people), 0);
+                mFolkInHouse.assign(static_cast<size_t>(people), 0); mFolkClips0.assign(static_cast<size_t>(people), 0);
+                mFolkWalked0.assign(static_cast<size_t>(people), 0.f); mFolkCheck = 0;
+                for (int i = 0; i < people; ++i) { const auto s = mFolk.Look(i); mFolkClips0[static_cast<size_t>(i)] = s.Clips; mFolkWalked0[static_cast<size_t>(i)] = s.Walked; }
+            }
+            world.MainCamera.Yaw = yaw; world.MainCamera.Pitch = .14f;
+            if (mFolkClock > 2.5f && mFolkClock - dt <= 2.5f) mTourShot = L"folk_" + std::to_wstring(mFolkCity) + L"_street";
+            if (mFolkClock > 1.f && mFolkClock - mFolkCheck >= .25f)
+            {
+                mFolkCheck = mFolkClock;
+                for (int i = 0; i < people; ++i)
+                {
+                    if (!ofCity(i)) continue;
+                    const auto s = mFolk.Look(i);
+                    float y = 0;
+                    ++mFolkChecks[static_cast<size_t>(i)];
+                    if (!groundNear(s.P.x, s.P.z, s.P.y, y) || std::abs(y - s.P.y) > .35f) ++mFolkOff[static_cast<size_t>(i)];
+                    if (mFolk.InHouse(mFolkCity, s.P.x, s.P.z, -.15f)) ++mFolkInHouse[static_cast<size_t>(i)];
+                }
+            }
+            if (mFolkClock >= 15.f)
+            {
+                for (int i = 0; i < people; ++i)
+                {
+                    if (!ofCity(i)) continue;
+                    const auto s = mFolk.Look(i);
+                    const auto k = static_cast<size_t>(i);
+                    const float walked = s.Walked - mFolkWalked0[k];
+                    const int clips = s.Clips - mFolkClips0[k];
+                    const bool walker = s.Role == CityFolk::Carrier || s.Role == CityFolk::Head;
+                    std::string why;
+                    if (mFolkChecks[k] == 0 || mFolkOff[k] * 10 > mFolkChecks[k]) why += " OFF_GROUND";
+                    if (mFolkInHouse[k] > 0) why += " IN_A_HOUSE";
+                    if (clips < 1 && walked < 1.f) why += " STILL";   // (neither its moves changed nor walked)
+                    if (walker && walked < 3.f) why += " NOT_WALKING";
+                    std::ostringstream line; line << std::fixed << std::setprecision(2);
+                    line << "person\t" << city << "\t" << i << "\t" << CityFolk::KindName(s.Kind) << "\t" << CityFolk::RoleName(s.Role) << "\twalked=" << walked
+                         << "\tmoves=" << clips << "\toff=" << mFolkOff[k] << "/" << mFolkChecks[k] << "\tin_house=" << mFolkInHouse[k] << "\tnow=" << s.Clip
+                         << "\tat=" << s.P.x << "," << s.P.y << "," << s.P.z << (why.empty() ? "\tOK" : "\tBAD" + why);
+                    row(line.str());
+                    if (!why.empty()) ++mFolkBad;
+                }
+                mFolkStep = 1; mFolkClock = 0;
+            }
+            return;
+        }
+        if (mFolkStep == 1)
+        {   // on a terrace of it, looking along it
+            const size_t i = std::min<size_t>(12, stair->P.size() - 2);
+            const float yaw = std::atan2(stair->P[i + 1].x - stair->P[i].x, stair->P[i + 1].z - stair->P[i].z);
+            if (first) Put(host, stair->P[i], yaw);
+            world.MainCamera.Yaw = yaw; world.MainCamera.Pitch = .02f;
+            if (mFolkClock > 2.5f && mFolkClock - dt <= 2.5f) mTourShot = L"folk_" + std::to_wstring(mFolkCity) + L"_terrace";
+            if (mFolkClock >= 3.f) { mFolkStep = 2; mFolkClock = 0; mFolkGreet = -1; }
+            return;
+        }
+        if (mFolkStep == 2)
+        {   // before one who stands at its place (the farthest from the terrace she stood on): it must turn to her
+            if (first)
+            {
+                const XMFLOAT3 terrace = stair->P[std::min<size_t>(12, stair->P.size() - 2)];
+                float best = -1;
+                for (int i = 0; i < people; ++i)
+                {
+                    if (!ofCity(i)) continue;
+                    const auto s = mFolk.Look(i);
+                    if (s.Walking || s.Meeting || s.Role == CityFolk::Carrier || s.Role == CityFolk::Head) continue;
+                    const float d = std::hypot(s.P.x - terrace.x, s.P.z - terrace.z);
+                    if (d > best) { best = d; mFolkGreet = i; }
+                }
+                if (mFolkGreet < 0) { row("greet\t" + city + "\tNO_ONE_STANDING"); ++mFolkBad; ++mFolkCity; mFolkStep = 0; mFolkClock = 0; return; }
+                const auto s = mFolk.Look(mFolkGreet);
+                const float fx = std::sin(s.Yaw), fz = std::cos(s.Yaw);
+                bool put = false;
+                for (const auto& dir : {XMFLOAT2{fx, fz}, XMFLOAT2{-fx, -fz}, XMFLOAT2{fz, -fx}, XMFLOAT2{-fz, fx}})
+                {
+                    XMFLOAT3 at{s.P.x + dir.x * 2.4f, s.P.y, s.P.z + dir.y * 2.4f};
+                    if (!groundNear(at.x, at.z, s.P.y, at.y) || mFolk.InHouse(mFolkCity, at.x, at.z, .3f)) continue;
+                    Put(host, at, std::atan2(-dir.x, -dir.y)); put = true; break;
+                }
+                if (!put) { row("greet\t" + city + "\tNO_GROUND_BEFORE\t" + CityFolk::KindName(s.Kind)); ++mFolkBad; ++mFolkCity; mFolkStep = 0; mFolkClock = 0; return; }
+            }
+            const auto s = mFolk.Look(mFolkGreet);
+            const auto& her = world.MainPlayer.Position;
+            world.MainCamera.Yaw = std::atan2(s.P.x - her.x, s.P.z - her.z) + .75f; world.MainCamera.Pitch = -.08f;   // (from aside: it, not her back)
+            if (mFolkClock > 2.6f && mFolkClock - dt <= 2.6f) mTourShot = L"folk_" + std::to_wstring(mFolkCity) + L"_greet";
+            if (mFolkClock >= 3.f)
+            {
+                const float off = std::abs(std::remainder(std::atan2(her.x - s.P.x, her.z - s.P.z) - s.Yaw, 6.2831853f)) * 57.29578f;
+                const bool ok = s.Meeting && off < 30.f;
+                std::ostringstream line; line << std::fixed << std::setprecision(1);
+                line << "greet\t" << city << "\t" << mFolkGreet << "\t" << CityFolk::KindName(s.Kind) << "\t" << CityFolk::RoleName(s.Role) << "\tmeeting=" << (s.Meeting ? "yes" : "no")
+                     << "\toff_degrees=" << off << "\tnow=" << s.Clip << (ok ? "\tOK" : "\tBAD");
+                row(line.str());
+                if (!ok) ++mFolkBad;
+                mFolkStep = 3; mFolkClock = 0; mFolkShot = 0; mFolkShown.clear();
+            }
+            return;
+        }
+        if (mFolkStep == 3)
+        {   // three of its people pictured near (the camera close, beside her): at their work, 4.3 m from her (not met)
+            if (mFolkShot >= 3)
+            {
+                world.MainCamera.FollowDistance = CameraDistance;
+                ++mFolkCity; mFolkStep = 0; mFolkClock = 0;
+                return;
+            }
+            if (first)
+            {
+                int pick = -1, score = 1 << 20;   // (one standing at its place, of a kind not pictured yet)
+                for (int i = 0; i < people; ++i)
+                {
+                    if (!ofCity(i) || std::find(mFolkShown.begin(), mFolkShown.end(), i) != mFolkShown.end()) continue;
+                    const auto s = mFolk.Look(i);
+                    if (s.Walking || s.Meeting) continue;
+                    bool kindShown = false;
+                    for (const int j : mFolkShown) kindShown = kindShown || mFolk.Look(j).Kind == s.Kind;
+                    const int sc = (kindShown ? 1000 : 0) + i;
+                    if (sc < score) { score = sc; pick = i; }
+                }
+                if (pick < 0) { mFolkShot = 3; return; }
+                mFolkShown.push_back(pick);
+                const auto s = mFolk.Look(pick);
+                bool put = false;
+                for (const float da : {.8f, -.8f, 1.57f, -1.57f, 0.f, 2.4f, -2.4f})   // (she 4.3 m off, before it and aside first)
+                {
+                    const float a = s.Yaw + da;
+                    XMFLOAT3 at{s.P.x + std::sin(a) * 4.3f, s.P.y, s.P.z + std::cos(a) * 4.3f};
+                    if (!groundNear(at.x, at.z, s.P.y, at.y) || std::abs(at.y - s.P.y) > .5f || mFolk.InHouse(mFolkCity, at.x, at.z, .3f)) continue;
+                    bool seen = true;   // (no house between them)
+                    for (float u = .1f; u < .95f && seen; u += .1f) seen = !mFolk.InHouse(mFolkCity, s.P.x + (at.x - s.P.x) * u, s.P.z + (at.z - s.P.z) * u, .05f);
+                    if (!seen) continue;
+                    Put(host, at, std::atan2(-std::sin(a), -std::cos(a))); put = true; break;
+                }
+                if (!put) { ++mFolkShot; mFolkClock = 0; return; }
+                mFolkGreet = pick;
+            }
+            const auto s = mFolk.Look(mFolkGreet);
+            const auto& her = world.MainPlayer.Position;
+            world.MainCamera.FollowDistance = 2.4f;
+            world.MainCamera.Yaw = std::atan2(s.P.x - her.x, s.P.z - her.z) + .45f; world.MainCamera.Pitch = -.06f;
+            if (mFolkClock > 1.6f && mFolkClock - dt <= 1.6f)
+                mTourShot = L"folk_" + std::to_wstring(mFolkCity) + L"_near_" + std::to_wstring(mFolkShot);
+            if (mFolkClock >= 2.f)
+            {
+                row("near\t" + city + "\t" + std::to_string(mFolkShot) + "\t" + CityFolk::KindName(s.Kind) + "\t" + CityFolk::RoleName(s.Role) + "\t" + s.Clip);
+                ++mFolkShot; mFolkClock = 0;
+            }
+        }
+    }
+
+    void EaglesAscentGame::RideTest(DoorwaysGameHost& host, float dt)
+    {
+        auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
+        if (mClock < 3 || !world.RuntimeScene || !world.RuntimeScene->Loaded || !mWayside.Laid()) return;
+        host.Combat.RestorePlayerHealth(world, 10000);   // (she is kept whole)
+        const auto table = std::filesystem::path(mLog).parent_path() / "ride.tsv";
+        const auto fail = [&](const std::string& why) { ++mRideBad; mRideWhy += (mRideWhy.empty() ? "" : ",") + why; std::ofstream(table, std::ios::app) << "FAIL\t" << why << '\n'; };
+        const auto note = [&](const std::string& what) { std::ofstream(table, std::ios::app) << mRideRing + 1 << '\t' << what << '\n'; };
+        // (ride-test.ps1 -Shots, CAUCASIAN_EAGLE_RIDE_SHOTS: a picture of the game's window, its HUD too, asked of the runner
+        // by want.txt in that folder, which it removes once it has the picture: true while the step waits, 8 s at most)
+        const auto rideShot = [&](const std::string& name)
+        {
+            if (mRideShots.empty()) return false;
+            std::error_code e;
+            const auto ask = mRideShots / "want.txt";
+            if (mRideShotName != name)
+            {
+                mRideShotName = name; mRideShotWait = 0;
+                { std::ofstream(mRideShots / "want.tmp") << name << '\n'; }
+                std::filesystem::rename(mRideShots / "want.tmp", ask, e);
+                return !e;
+            }
+            mRideShotWait += dt;
+            return std::filesystem::exists(ask, e) && mRideShotWait < 8.f;
+        };
+        enum : int { AtRing, AtTake, AtWarm, AtGap, AtGapRide, AtLeave, AtEnd, AtEndRide, AtGive, AtNext };
+        const auto go = [&](int step) { mRideStep = step; mRideClock = 0; mRideOnce = 0; mRideStill = 0; mRideJumped = false; };
+        if (mRideStep < 0) { std::ofstream(table, std::ios::trunc) << "ring\tstep\n"; go(AtRing); }
+        mRideClock += dt;
+        session.ScriptedJump = false;
+        // ring r's line, its m along each point, a point and a heading m along it
+        const int r = mRideRing, kind = r < RingHorseCount ? RingHorse[r] : -1;
+        const std::wstring horse = r == 0 ? L"CAUCASIAN HORSE" : r == 1 ? L"FIRE HORSE" : L"FROST HORSE";   // (as the game calls it)
+        // what G's prompt says where she is: what G does there, or nothing (2026-11-28)
+        const auto promptIs = [&](const std::wstring& want, const std::string& what)
+        {
+            const std::wstring said = kit.RidePrompt();
+            std::string words;
+            for (const wchar_t c : said) words += c == L' ' ? '_' : static_cast<char>(c);
+            const XMFLOAT3 its = kit.HorseAt(kind);
+            const std::string apart = std::to_string(std::hypot(its.x - p.Position.x, its.z - p.Position.z));
+            if (said != want) fail("ring" + std::to_string(r + 1) + "_prompt_" + what + "_said_" + (words.empty() ? std::string("nothing") : words) + "_apart_" + apart);
+            else note("prompt_" + what + "_" + (words.empty() ? std::string("none") : words) + "_apart_" + apart);
+        };
+        const std::vector<XMFLOAT3>* line = r < static_cast<int>(mMap.Rings().size()) ? &mMap.Rings()[static_cast<size_t>(r)] : nullptr;
+        std::vector<float> along;
+        if (line) { along.assign(line->size(), 0.f); for (size_t i = 1; i < line->size(); ++i) along[i] = along[i - 1] + std::hypot((*line)[i].x - (*line)[i - 1].x, (*line)[i].z - (*line)[i - 1].z); }
+        const auto at = [&](float m, float& yaw)
+        {
+            const size_t n = line->size();
+            size_t i = static_cast<size_t>(std::upper_bound(along.begin(), along.end(), m) - along.begin());
+            i = std::clamp<size_t>(i, 1, n - 1);
+            const XMFLOAT3 a = (*line)[i - 1], b = (*line)[i];
+            const float t = std::clamp((m - along[i - 1]) / (std::max)(along[i] - along[i - 1], 1e-3f), 0.f, 1.f);
+            yaw = std::atan2(b.x - a.x, b.z - a.z);
+            return XMFLOAT3{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+        };
+        const auto alongOf = [&](const XMFLOAT3& q)
+        {
+            float best = 1e30f, m = 0;
+            for (size_t i = 1; i < line->size(); ++i)
+            {
+                const XMFLOAT3 a = (*line)[i - 1], b = (*line)[i];
+                const float dx = b.x - a.x, dz = b.z - a.z, l2 = (std::max)(dx * dx + dz * dz, 1e-6f);
+                const float t = std::clamp(((q.x - a.x) * dx + (q.z - a.z) * dz) / l2, 0.f, 1.f);
+                const float d = std::hypot(a.x + dx * t - q.x, a.z + dz * t - q.z);
+                if (d < best) { best = d; m = along[i - 1] + t * std::sqrt(l2); }
+            }
+            return m;
+        };
+        const EaglesAscent::RingStable* ends[2] = {};
+        std::vector<const EaglesAscent::RingGap*> gaps;
+        if (line)
+        {
+            for (const auto& s : mMap.RingStables) if (s.Ring == r && s.End >= 0 && s.End < 2) ends[s.End] = &s;
+            for (const auto& q : mMap.RingGaps) if (q.Ring == r) gaps.push_back(&q);
+            std::sort(gaps.begin(), gaps.end(), [](const EaglesAscent::RingGap* a, const EaglesAscent::RingGap* b) { return a->Along < b->Along; });
+        }
+        // riding: W, and A or D toward the way 9 m ahead of it (outBy: so many m to its right; the way's middle is held to
+        // unless off its way on purpose)
+        const auto ride = [&](bool forward, float outBy, bool held)
+        {
+            const float m = kit.HorseAlong(kind);
+            float yaw = 0; XMFLOAT3 ahead = at(m + (forward ? 9.f : -9.f), yaw);
+            ahead.x += std::cos(yaw) * outBy; ahead.z -= std::sin(yaw) * outBy;
+            const float want = std::atan2(ahead.x - p.Position.x, ahead.z - p.Position.z);
+            float off = want - p.Yaw;
+            while (off > XM_PI) off -= XM_2PI;
+            while (off < -XM_PI) off += XM_2PI;
+            session.ScriptedMove = 'W'; session.ScriptedSteer = off > .04f ? 1 : off < -.04f ? -1 : 0;
+            session.ScriptedFast = false; session.ScriptedSlow = false;
+            if (held && kit.RiddenHorse() == kind && p.IsGrounded) mRideAside = (std::max)(mRideAside, std::abs(kit.HorseAside(kind)));
+        };
+        const auto stop = [&] { session.ScriptedMove = 0; session.ScriptedSteer = 0; };
+        // her place by a stable: behind its horse on its way, on the way's top there (2026-11-28: the way climbs beside
+        // the stables, and put at its horse's height she was 0.9 m in it by the frost ring's first, fell through to the
+        // rock 2.4 m under and was out of its reach)
+        const auto putBy = [&](const EaglesAscent::RingStable& st)
+        {
+            XMFLOAT3 spot{st.Wait.x - std::sin(st.Heading) * 2.6f, st.Wait.y, st.Wait.z - std::cos(st.Heading) * 2.6f};
+            const auto top = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, spot.x, spot.z, spot.y - 3.f, spot.y + 3.f);
+            if (top.Hit) spot.y = top.GroundY;
+            Put(host, spot, st.Heading);
+        };
+        // where she and it are, for a failure's line
+        const auto where = [&]
+        {
+            const XMFLOAT3 its = kit.HorseAt(kind);
+            return "_her_y_" + std::to_string(p.Position.y) + (p.IsGrounded ? "_grounded" : "_in_the_air") + "_its_y_" + std::to_string(its.y) +
+                   "_apart_" + std::to_string(std::hypot(its.x - p.Position.x, its.z - p.Position.z));
+        };
+        switch (mRideStep)
+        {
+        case AtRing:
+            if (r >= RingHorseCount || !line)
+            {   // the end
+                stop();
+                std::ofstream out(table, std::ios::app);
+                out << "jars_broken\t" << mRideJars << "\nleapt\t" << mRideLeapt << '\n' << (mRideBad == 0 ? "RIDE_PASS" : "RIDE_FAIL") << "\tbad=" << mRideBad << '\t' << mRideWhy << '\n';
+                out.close();
+                Evidence(world, mRideBad == 0 ? "RIDE_PASS" : "RIDE_FAIL"); mRideTest = false; PostQuitMessage(mRideBad == 0 ? 0 : 2);
+                return;
+            }
+            if (!ends[0] || !ends[1]) { fail("ring" + std::to_string(r + 1) + "_no_stables"); ++mRideRing; go(AtRing); return; }
+            if (kit.HorseHome(kind) == -2) { fail("ring" + std::to_string(r + 1) + "_no_horse"); ++mRideRing; go(AtRing); return; }
+            if (mRideClock < .2f) return;
+            {   // beside its horse at its first stable: behind it on the way
+                putBy(*ends[0]);
+                mRideAside = 0; mRideRingJars = 0; mRideGap = 0; mRideRefused = false;
+                if (kit.HorseHome(kind) != 0) fail("ring" + std::to_string(r + 1) + "_not_at_its_first_stable_" + std::to_string(kit.HorseHome(kind)));
+                go(AtTake);
+            }
+            return;
+        case AtTake:
+            stop();
+            if (mRideOnce == 0)
+            {   // by its horse, 2.6 m behind it: G's prompt says she may ride it; then G
+                if (mRideClock < 1.5f || rideShot("ring" + std::to_string(r + 1) + "_1_by_its_horse")) return;
+                promptIs(L"RIDE THE " + horse, "by_its_horse");
+                kit.RideKey(); mRideOnce = 1; mRideClock = 0;
+                return;
+            }
+            if (mRideClock >= 1.5f)
+            {
+                if (kit.RiddenHorse() != kind) { fail("ring" + std::to_string(r + 1) + "_not_taken" + where()); ++mRideRing; go(AtRing); return; }
+                note("taken"); mRideFrom = kit.HorseAlong(kind); go(AtWarm);
+            }
+            return;
+        case AtWarm:
+        {   // along its way: first onto it from its stable's yard (its horse waits there since 2026-11-28, 10 m from the
+            // way's middle: how far it strays is counted from when it is on its way, within 1.5 m of its middle); then off
+            // its way (2026-11-28, the owner: "let us move out of path"), 5.5 m to the side, on the longest run where the
+            // way's side is open (ground stepping out to there, at most 0.6 m up or 1.5 m down at each step, and no rail of
+            // a walk or wall across a ray at the horse's knees or its chest: on the frost ring it rode into a walk's rail),
+            // looked at every 3 m from 50 m to 60 m short of its first gap (or 900 m): of 30 m at least, off it for all but
+            // its last 12 m, 48 m at most (the fire and frost rings' first 500 m are mostly walks, drops and gorges, the
+            // frost ring's side open 30 m at most before its first gap); back to its middle after, held to it 20 m on
+            const float m = kit.HorseAlong(kind) - mRideFrom;
+            if (mRideOnce == 0)
+            {
+                mRideOnce = 1; mRideSide = 0; mRideOff = 0; mRideOffAt = 50.f; mRideJoined = false;
+                const auto open = [&](float s, float side)
+                {
+                    float yaw = 0; const XMFLOAT3 q = at(mRideFrom + s, yaw);
+                    const float ox = std::cos(yaw) * side, oz = -std::sin(yaw) * side;
+                    float h = q.y;
+                    for (const float d : {2.f, 3.5f, 4.5f, 5.5f})
+                    {
+                        const auto g = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, q.x + ox * d, q.z + oz * d, h - 1.5f, h + .6f);
+                        if (!g.Hit) return false;
+                        h = g.GroundY;
+                    }
+                    for (const float up : {.6f, 1.2f})
+                    {
+                        DoorwaysRuntimeCameraObstructionResult hit{};
+                        if (QueryDoorwaysRuntimeSceneCameraObstruction(*world.RuntimeScene, XMFLOAT3{q.x, q.y + up, q.z}, XMFLOAT3{q.x + ox * 5.5f, h + up, q.z + oz * 5.5f}, .05f, 0.f, hit))
+                            return false;
+                    }
+                    return true;
+                };
+                float until = 900.f;
+                if (!gaps.empty()) until = (std::min)(until, gaps.front()->Along - .5f * gaps.front()->Width - mRideFrom - 60.f);
+                std::vector<char> right, left;   // (every 3 m from 50 m)
+                for (float s = 50.f; s <= until; s += 3.f) { right.push_back(open(s, 1.f) ? 1 : 0); left.push_back(open(s, -1.f) ? 1 : 0); }
+                size_t longest = 0;
+                for (const float side : {1.f, -1.f})
+                {
+                    const std::vector<char>& o = side > 0 ? right : left;
+                    size_t run = 0;
+                    for (size_t i = 0; i < o.size(); ++i)
+                    {
+                        run = o[i] ? run + 1 : 0;
+                        if (run > longest) { longest = run; mRideSide = side; mRideOffAt = 50.f + 3.f * static_cast<float>(i + 1 - run); }
+                    }
+                }
+                mRideOffFor = (std::min)(48.f, 3.f * static_cast<float>(longest) - 15.f);
+                if (longest < 11) mRideSide = 0;
+            }
+            const float offAt = mRideOffAt, offFor = mRideOffFor, upTo = offAt + offFor + 40.f;
+            const bool off = mRideSide != 0 && m > offAt && m < offAt + offFor;
+            if (!mRideJoined && kit.RiddenHorse() == kind && p.IsGrounded && std::abs(kit.HorseAside(kind)) < 1.5f) mRideJoined = true;
+            ride(true, off ? 5.5f * mRideSide : 0.f, mRideJoined && (m < offAt - 5.f || m > offAt + offFor + 20.f));
+            if (off && p.IsGrounded) mRideOff = (std::max)(mRideOff, kit.HorseAside(kind) * mRideSide);
+            if (!mRideJoined && m > 45.f)
+            {
+                fail("ring" + std::to_string(r + 1) + "_never_on_its_way_aside_" + std::to_string(kit.HorseAside(kind)) + where());
+                go(AtGap);
+            }
+            else if (m > upTo)
+            {
+                note("rode_" + std::to_string(static_cast<int>(upTo)) + "_m_aside_" + std::to_string(mRideAside) +
+                     (mRideSide != 0 ? "_off_its_way_" + std::to_string(mRideOff) + "_m_from_" + std::to_string(static_cast<int>(offAt)) + "_m_for_" +
+                                           std::to_string(static_cast<int>(offFor)) + "_m"
+                                     : std::string("_no_open_side_of_30_m_before_its_first_gap")));
+                if (mRideSide != 0 && mRideOff < 3.5f) fail("ring" + std::to_string(r + 1) + "_held_to_its_way_" + std::to_string(mRideOff));
+                go(AtGap);
+            }
+            else if (mRideClock > 40.f + (std::max)(0.f, upTo - 150.f) / 4.f)
+            {
+                fail("ring" + std::to_string(r + 1) + "_warm_stuck_at_" + std::to_string(kit.HorseAlong(kind)) + "_aside_" + std::to_string(kit.HorseAside(kind)) + where());
+                go(AtGap);
+            }
+            return;
+        }
+        case AtGap:
+            stop();
+            if (kit.RiddenHorse() != kind) { fail("ring" + std::to_string(r + 1) + "_not_ridden_before_gap_" + std::to_string(mRideGap)); go(AtEnd); return; }
+            if (mRideGap >= static_cast<int>(gaps.size())) { go(AtEnd); return; }
+            if (mRideClock < .3f) return;
+            {
+                float yaw = 0; const XMFLOAT3 q = at(gaps[static_cast<size_t>(mRideGap)]->Along - .5f * gaps[static_cast<size_t>(mRideGap)]->Width - 45.f, yaw);
+                kit.PutRingHorse(world, kind, q, yaw);
+                mRideBest = 0; go(AtGapRide);
+            }
+            return;
+        case AtGapRide:
+        {
+            const auto& gap = *gaps[static_cast<size_t>(mRideGap)];
+            const float m = kit.HorseAlong(kind), nearEdge = gap.Along - .5f * gap.Width, farEdge = gap.Along + .5f * gap.Width;
+            const bool refuse = mRideGap == 1 && !mRideRefused;   // (at its second gap: first ridden at without Space)
+            const std::string name = "ring" + std::to_string(r + 1) + "_gap" + std::to_string(mRideGap) + "_" + gap.Kind;
+            if (mRideClock < .4f) { stop(); return; }
+            ride(true, 0.f, true);
+            if (kit.RiddenHorse() != kind) { fail(name + "_not_ridden" + where()); mRideGap = static_cast<int>(gaps.size()); go(AtEnd); return; }
+            if (m > nearEdge && m < farEdge && p.Position.y < gap.P.y - 6.f)
+            {   // short: into the gap (no throw since 2026-11-28: she rides on down there); the next from where she is put
+                fail(name + "_fell_into_it_" + std::to_string(mRideBest - nearEdge) + "_m_past_its_brink" +
+                     (mRideJumped ? "_asked_" + std::to_string(mRideAskFrom) + "_off_" + std::to_string(mRideLeapFrom) + "_m_before_it" : std::string()));
+                ++mRideGap; go(AtGap); return;
+            }
+            if (refuse)
+            {
+                mRideBest = (std::max)(mRideBest, m);
+                if (m > nearEdge + 1.5f) { fail(name + "_went_over_without_a_leap"); mRideRefused = true; ++mRideGap; go(AtGap); return; }
+                mRideStill = kit.HorseSpeed(kind) < .2f && m > nearEdge - 6.f ? mRideStill + dt : 0.f;
+                if (mRideStill > 1.f) { note(name + "_refused_at_" + std::to_string(nearEdge - m) + "_m_from_the_brink"); mRideRefused = true; go(AtLeave); return; }
+                if (mRideClock > 25.f) { fail(name + "_never_reached"); mRideRefused = true; ++mRideGap; go(AtGap); }
+                return;
+            }
+            // its leap asked 5 to 6 m before the brink: on its ring it is taken at the brink (2026-11-28: taken where asked, from
+            // 6 m before it the canter's leap, 8.8 to 10 m on the level, fell short of some far sides); where it left the
+            // ground and where it came down
+            if (!mRideJumped && m > nearEdge - 6.f && m < nearEdge - 5.f && p.IsGrounded)
+            {
+                session.ScriptedJump = true; mRideJumped = true; mRideAskFrom = nearEdge - m; mRideLeapAt = -1; mRideLand = -1e9f;
+            }
+            if (mRideJumped && mRideLeapAt < 0 && !p.IsGrounded) { mRideLeapAt = mRideClock; mRideLeapFrom = nearEdge - m; }
+            if (mRideLeapAt >= 0 && mRideLand < -1e8f && p.IsGrounded && mRideClock > mRideLeapAt + .15f) mRideLand = m - farEdge;
+            mRideBest = (std::max)(mRideBest, m);
+            if (m > farEdge + 4.f && p.IsGrounded)
+            {
+                note(name + "_leapt_" + std::to_string(gap.Width) + "_m_asked_" + std::to_string(mRideAskFrom) + "_m_before_it_off_" +
+                     std::to_string(mRideLeapFrom) + "_m_before_down_" + std::to_string(mRideLand) + "_m_past_it");
+                ++mRideLeapt; ++mRideGap; go(AtGap); return;
+            }
+            if (mRideClock > 25.f) { fail(name + "_not_crossed_best_" + std::to_string(mRideBest - farEdge)); ++mRideGap; go(AtGap); }
+            return;
+        }
+        case AtLeave:
+        {   // left out on its ring it waits there (2026-11-28, the owner: "do not dissappear horse before she reaches other side
+            // of ring or death"): down from it at the brink; she put 160 m back along the way (once, it went back to its stable
+            // when she was 150 m from it); 3 s; it is where she left it; she put by it and on it again
+            stop();
+            const XMFLOAT3 its = kit.HorseAt(kind);
+            const std::string name = "ring" + std::to_string(r + 1) + "_gap" + std::to_string(mRideGap);
+            if (mRideOnce == 0 && mRideClock > .5f) { promptIs(L"", "on_it_at_a_gap"); kit.RideKey(); mRideOnce = 1; mRideClock = 0; return; }
+            if (mRideOnce == 1 && mRideClock > 2.f)
+            {
+                if (kit.RiddenHorse() == kind) { fail(name + "_would_not_get_down"); go(AtGap); return; }
+                mRideLeftAt = its;
+                float yaw = 0; const XMFLOAT3 q = at(kit.HorseAlong(kind) - 160.f, yaw);
+                Put(host, q, yaw); mRideOnce = 2; mRideClock = 0; return;
+            }
+            if (mRideOnce == 2 && mRideClock > 3.f)
+            {
+                const float moved = std::hypot(its.x - mRideLeftAt.x, its.z - mRideLeftAt.z);
+                if (kit.HorseHome(kind) != -1 || moved > 1.f) fail(name + "_left_out_it_went_home_" + std::to_string(kit.HorseHome(kind)) + "_moved_" + std::to_string(moved));
+                else note(name + "_left_out_it_waited_" + std::to_string(std::hypot(its.x - p.Position.x, its.z - p.Position.z)) + "_m_from_her");
+                promptIs(L"", "far_from_it");
+                const float yaw = kit.HorseYaw(kind);
+                XMFLOAT3 spot{its.x - std::sin(yaw) * 2.6f, its.y, its.z - std::cos(yaw) * 2.6f};
+                const auto top = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, spot.x, spot.z, spot.y - 3.f, spot.y + 3.f);
+                if (top.Hit) spot.y = top.GroundY;
+                Put(host, spot, yaw); mRideOnce = 3; mRideClock = 0; return;
+            }
+            if (mRideOnce == 3 && mRideClock > 1.5f) { promptIs(L"RIDE THE " + horse, "by_it_left_out"); kit.RideKey(); mRideOnce = 4; mRideClock = 0; return; }
+            if (mRideOnce == 4 && mRideClock > 2.f)
+            {
+                if (kit.RiddenHorse() != kind) { fail(name + "_not_taken_again" + where()); ++mRideRing; go(AtRing); return; }
+                go(AtGap);
+            }
+            return;
+        }
+        case AtEnd:
+            stop();
+            if (mRideClock < .3f) return;
+            if (kit.RiddenHorse() != kind)
+            {   // (thrown before: taken again at the stable it went back to, once she stands by it: 2026-11-28, G the frame
+                // she was put there found her still in her fall's air)
+                const int home = kit.HorseHome(kind);
+                if (home < 0 || mRideOnce > 1) { fail("ring" + std::to_string(r + 1) + "_cannot_end" + where()); ++mRideRing; go(AtRing); return; }
+                if (mRideOnce == 0) { putBy(*ends[home]); mRideOnce = 1; mRideClock = -1.2f; return; }
+                kit.RideKey(); mRideOnce = 2; mRideClock = -1.2f; return;
+            }
+            {
+                const float last = alongOf(ends[1]->Wait);
+                float yaw = 0; const XMFLOAT3 q = at(last - 60.f, yaw);
+                kit.PutRingHorse(world, kind, q, yaw);
+                mRideBest = 0; go(AtEndRide);
+            }
+            return;
+        case AtEndRide:
+        {
+            if (mRideClock < .4f) { stop(); return; }
+            ride(true, 0.f, true);
+            const float m = kit.HorseAlong(kind), last = alongOf(ends[1]->Wait);
+            mRideBest = (std::max)(mRideBest, m);
+            mRideStill = kit.HorseSpeed(kind) < .2f ? mRideStill + dt : 0.f;
+            if (m > last + 7.5f) { fail("ring" + std::to_string(r + 1) + "_rode_past_its_end_" + std::to_string(m - last)); go(AtGive); return; }
+            if (mRideStill > 1.f || mRideClock > 20.f)
+            {
+                if (mRideBest < last - 3.f) fail("ring" + std::to_string(r + 1) + "_stopped_short_of_its_last_stable_" + std::to_string(last - mRideBest));
+                else note("its_end_held_" + std::to_string(mRideBest - last) + "_m_past_the_stable");
+                go(AtGive);
+            }
+            return;
+        }
+        case AtGive:
+            stop();
+            if (mRideOnce == 0)
+            {   // on it by its last stable: G's prompt says she may leave it there; then G
+                if (mRideClock < .5f || rideShot("ring" + std::to_string(r + 1) + "_2_at_its_last_stable")) return;
+                promptIs(L"LEAVE THE " + horse + L" IN ITS STABLE", "at_its_last_stable");
+                kit.RideKey(); mRideOnce = 1; mRideClock = 0;
+                return;
+            }
+            if (mRideClock >= 2.5f)
+            {
+                if (kit.RiddenHorse() == kind) fail("ring" + std::to_string(r + 1) + "_not_given_back");
+                else if (kit.HorseHome(kind) != 1) fail("ring" + std::to_string(r + 1) + "_given_back_to_" + std::to_string(kit.HorseHome(kind)));
+                else note("given_back_at_its_last_stable");
+                note("jars_broken_" + std::to_string(mRideRingJars) + "_aside_most_" + std::to_string(mRideAside));
+                if (mRideRingJars == 0) fail("ring" + std::to_string(r + 1) + "_no_jar_broken");
+                if (mRideAside > 2.6f) fail("ring" + std::to_string(r + 1) + "_strayed_" + std::to_string(mRideAside));
+                ++mRideRing; go(AtRing);
+            }
+            return;
+        default: return;
+        }
+    }
+
     void EaglesAscentGame::SoulTest(DoorwaysGameHost& host, float dt)
     {
         auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
@@ -2279,6 +2946,11 @@ namespace CaucasianEagle
         if (mGround) { GroundProbe(host); return; }
         if (mSlowMs > 0) Sleep(static_cast<DWORD>(mSlowMs));   // (a test on a slow computer's frames)
         mClock += realDt; mNotice = std::max(0.f, mNotice - realDt);
+        if (++mFrames <= 150 || (mFrames % 60 == 0 && mFrames <= 1800))
+        {   // (the load's log: each of the climb's first frames, how long the one before it took)
+            char line[64]; std::snprintf(line, sizeof line, "frame %d: %.1f ms", mFrames, realDt * 1000.f); LoadMark(line);
+        }
+        if (mLoadTest && mLoadClock >= 0 && (mLoadClock += realDt) > 12.f) { LoadMark("out"); mLoadTest = false; PostQuitMessage(0); }
         auto& session = GameSession(); auto& world = host.World; auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
         const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
         const bool alive = host.Combat.PlayerActionsAllowed();
@@ -2292,6 +2964,7 @@ namespace CaucasianEagle
         if (mPointerTest) PointerTest(host, realDt);
         if (mQuestTest) QuestTest(host, realDt);
         if (mSoulTest) SoulTest(host, realDt);   // (here: it opens and closes her window too)
+        if (mRideTest) RideTest(host, realDt);
         mMouse = ReadMouse(inputAllowed);   // (her menu and her window read it)
 
         // Esc: the pause panel (DrawHud); its keys
@@ -2354,48 +3027,19 @@ namespace CaucasianEagle
             }
         }
         // the groups around the way (0.5.2): their places on the ground once it is up, and the creatures on their lines again
+        // (since 2026-11-28 as the program starts, ReadyAtStart; here only with CAUCASIAN_EAGLE_LOAD_AT_PLAY=1, as before)
         if (mCreaturesOn && !mAroundPlaced && world.RuntimeScene && world.RuntimeScene->Loaded)
         {
-            mAroundReport.clear();
-            mMap.PlaceAround(*world.RuntimeScene, &mAroundReport);
-            mAroundPlaced = true;
-            // and the engine's steep walls found now, before her first step (0.4 s on this map)
-            if (GameSession().SteepGroundBlocks) PrepareDoorwaysRuntimeSceneSteepGround(*world.RuntimeScene);
-            if (GameSession().FlightBodyRadius > 0) PrepareDoorwaysRuntimeSceneFlightSolid(*world.RuntimeScene);   // (and her flying body's)
-            StartCreatures();
-            int placed = 0, groups = 0;
-            for (const auto& pl : mMap.Placements) if (pl.Around) { ++groups; if (!pl.Spur.empty()) ++placed; }
-            char line[160]; std::snprintf(line, sizeof line, "[EAGLES ASCENT] %d of %d groups around the way placed.\n", placed, groups);
-            OutputDebugStringA(line);
-            if (mTrace) Evidence(world, ("around_placed_" + std::to_string(placed) + "_of_" + std::to_string(groups)).c_str());
+            PlaceAroundNow(host);
+            LoadMark("first frame: the groups around the way placed, the steep walls found");
         }
         // her gear's look (NyxaraLooks), and its light on her attacks (NyxaraKit): at the start, a gear given, back to the save
-        if (mGearShown != mGrowth.Gear)
-        {
-            int example = 0, tier = 0, theme = 0, level = 0;
-            AscentGrowth::GearLook(mGrowth.Gear, example, tier);
-            AscentGrowth::GearStyle(mGrowth.Gear, theme, level);
-            if (mLooksOn)
-            {
-                const int tiers[AscentGrowth::ItemCount] = {tier, tier, tier};
-                std::string why;
-                if (!NyxaraLooks::Apply(host.Render, host.WorldRender, example, tiers, why)) OutputDebugStringA(("[EAGLES ASCENT] her look: " + why + "\n").c_str());
-            }
-            GetNyxaraKit().SetTrialTheme(theme, level);
-            if (mFlairOn)
-            {   // her gear's flair (her three in one, the Character Lab's 7th: AscentGrowth::GearFlair), and the combo that is its own
-                int flairGear = 0, style = 0; bool own = false, plain = false;
-                AscentGrowth::GearFlair(mGrowth.Gear, flairGear, style, own, plain);
-                if (mFlairThird || (mFlairBlue && plain)) style = 2;   // (to compare: each gear's third; as she set out, SKY WHEEL in her own blue)
-                GetNyxaraKit().SetFlair(flairGear, style, own, plain && !mFlairBlue);
-                GetNyxaraKit().SetAttackCombo(NyxaraKit::FlairCombo(flairGear, style));
-            }
-            mGearShown = mGrowth.Gear;
-            if (mTrace) Evidence(world, ("gear_" + std::to_string(mGrowth.Gear)).c_str());
-        }
-        // the jars along the roads (once the map's ground is up), as the save has them
+        if (mGearShown != mGrowth.Gear) ShowGear(host);
+        // the jars along the roads (once the map's ground is up), as the save has them (since 2026-11-28 as the program
+        // starts, ReadyAtStart; here as before with CAUCASIAN_EAGLE_LOAD_AT_PLAY=1, or after a new climb)
         if (mWaysideOn && !mWayside.Laid() && world.RuntimeScene)
         {
+            LoadMark("first frame: the jars");
             mWayside.Lay(*world.RuntimeScene, mMap);
             mWayside.Restore(mSavedJars);
             char line[160]; std::snprintf(line, sizeof line, "[EAGLES ASCENT] %zu clay jars laid.\n", mWayside.Jars().size());
@@ -2408,6 +3052,12 @@ namespace CaucasianEagle
         mGrowthFade = std::clamp(mGrowthFade + (mGrowthOpen ? 1.f : -1.f) * realDt / .18f, 0.f, 1.f);
         mGrowthFlash = std::max(0.f, mGrowthFlash - realDt * 2.5f);
         mSavedMark = std::max(0.f, mSavedMark - realDt);
+        {   // what G does by her horse (2026-11-28, the owner: "close to horse ,near 1 meter, it should show nyxara that G lets
+            // her ride the horse"): shown as long as it holds, in in 0.1 s and out in 0.2 s, its words kept while it fades
+            const std::wstring ridePrompt = GetNyxaraKit().RidePrompt();
+            if (!ridePrompt.empty()) mRidePrompt = ridePrompt;
+            mRidePromptFade = std::clamp(mRidePromptFade + (ridePrompt.empty() ? -realDt / .2f : realDt / .1f), 0.f, 1.f);
+        }
         for (float& f : mCrystalFlash) f = std::max(0.f, f - realDt * 2.f);
         if (!mPaused && !mSmoke && !mClimb && !mTour && !mQuestsOpen && alive && Press('I', inputAllowed))
         {
@@ -2603,6 +3253,9 @@ namespace CaucasianEagle
             }
             else kit.Notice(L"She is not wounded.", 1.8f);
         }
+        // G: her horse (2026-11-27): by a ring's stable on it; on it, off it (by either of its stables it stays there, else it
+        // goes back to its own)
+        if (Press('G', allowed)) kit.RideKey();
         // H: saved, at any Eagle Nest, as often as she likes
         if (Press('H', allowed) && !mMap.Nests.empty())
         {
@@ -2621,6 +3274,8 @@ namespace CaucasianEagle
         if (mCameraTest) CameraTest(host, realDt);
         if (mSideWalk) SideWalk(host, realDt);
         if (mWays) Ways(host, realDt);
+        if (mFolkTest) FolkTest(host, realDt);
+        if (mTowerTest) TowerTest(host, realDt);
         if (mNature) Nature(host, realDt);
         if (mLedger) Ledger(host);
         const bool soulBack = kit.SoulState() == 3;   // (on her way back to her soul as this frame began)
@@ -2630,6 +3285,8 @@ namespace CaucasianEagle
         // (a way back of a few metres, under PutStep, would be taken for a step of hers, and what stood between would
         // hold her short of her soul), and put her back there if they must, not where she stood before it.
         if (mMap.SoulPuts && (soulBack || kit.SoulState() == 3)) mMap.PutHere(p.Position);
+        if (!mGrowthOpen && !mStudio) TowerStairs(host, dt, allowed);   // (in a tower: its stair, her pace, the camera)
+        if (mFolkOn) mFolk.Update(world, mMap, dt);   // (the cliff cities' townspeople)
         if (mCreaturesOn)
         {   // the creatures after her (as in the Character Lab): they wake, wait, fight, go home and sleep
             mCreatures.UpdateMountain(world, host.Combat, dt);
@@ -2699,6 +3356,7 @@ namespace CaucasianEagle
         else if (mWasDead)
         {
             if (!mMap.Nests.empty()) RollBack();
+            GetNyxaraKit().HorsesHome(world);   // (2026-11-28, the owner: a horse goes only "before she reaches other side of ring or death")
             mMap.Visit(host, mMap.Checkpoint);
             host.Combat.RestorePlayerHealth(world, 10000);   // (she wakes whole)
         }
@@ -2708,6 +3366,7 @@ namespace CaucasianEagle
     void EaglesAscentGame::DrawShadowCasters(Renderer& renderer, const WorldState& world, const XMMATRIX& lightViewProjection)
     {
         mTrees.DrawShadows(renderer, world.MainCamera.Position, lightViewProjection);
+        if (mFolkOn) mFolk.DrawShadows(renderer, world.MainCamera.Position, lightViewProjection);
     }
 
     void EaglesAscentGame::Draw(Renderer& renderer, const WorldState& world, const XMMATRIX& viewProjection)
@@ -2724,6 +3383,7 @@ namespace CaucasianEagle
         mGrass.Draw(renderer, world.MainCamera.Position, viewProjection);
         DrawNests(renderer, world, viewProjection);
         if (mCreaturesOn) mCreatures.DrawMountain(renderer, world, viewProjection);
+        if (mFolkOn) mFolk.Draw(renderer, world.MainCamera.Position, viewProjection);
         {   // her gear's lights: on her wings, at her blades and at her feet, in its colour (THE HIGHLANDS gold, AMIRANI'S
             // FIRE embers, MOONLIT moonlight)
             const auto& her = world.MainPlayer;
@@ -2761,6 +3421,14 @@ namespace CaucasianEagle
     void EaglesAscentGame::DrawStartScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, bool focused)
     {
         StartScreen::Draw(context, text, focused);
+        static const auto shown = std::chrono::steady_clock::now();
+        static bool marked = false;
+        if (!marked) { marked = true; LoadMark("the start screen shows"); }
+        if (mLoadTest && mLoadClock < 0 && std::chrono::steady_clock::now() - shown > std::chrono::seconds(3))
+        {   // (the load's test: Play, as if chosen, 3 s after the start screen showed)
+            mLoadClock = 0; LoadMark("Play");
+            GameSession().StartRequest = DoorwaysGameSession::Start::Play;
+        }
     }
 
     bool EaglesAscentGame::DrawHud(const DoorwaysHudRenderContext& context, HudTextRenderer& text)
@@ -2800,6 +3468,12 @@ namespace CaucasianEagle
                 d.Marks.push_back({top->P, AscentMap::Summit, L"Amiran's summit", height(top->P.y) + L"  -  the end of the way", 0});
                 d.Marks.push_back({mMap.Stations.front().P, AscentMap::Start, L"The shore", L"Where the climb begins", 0});
             }
+            for (const auto& c : mMap.CliffCities)     // (2026-11-28, the owner: "i cant see it on map M or M+tab")
+                d.Marks.push_back({c.Middle, AscentMap::City, c.Name(), height(c.Middle.y) + L"  -  " + std::to_wstring(c.Buildings) + L" buildings on " +
+                                   std::to_wstring(c.Levels) + L" terraces", c.Tint()});
+            for (const auto& st : mMap.RingStables)
+                d.Marks.push_back({st.P, AscentMap::Stable, st.Ring == 1 ? L"The fire horse's stable" : st.Ring == 2 ? L"The frost horse's stable" : L"The Caucasian horse's stable",
+                                   height(st.P.y) + L"  -  where its horse is kept", std::clamp(st.Ring, 0, 2)});
             if (mCreaturesOn)
             {
                 const auto& beaten = mCreatures.MountainBeaten();
@@ -2845,6 +3519,13 @@ namespace CaucasianEagle
             std::vector<MountainView::Mark> marks;
             for (const auto& n : mMap.Nests)
                 marks.push_back({n.P, n.Station == mMap.Checkpoint ? L"EAGLE NEST (saved here)" : L"EAGLE NEST", Palette::Gold, 8});
+            for (const auto& c : mMap.CliffCities)     // (the cities, their names; the stables: 2026-11-28)
+            {
+                const Color tint = c.Tint() == 1 ? Color{1.f, .52f, .24f, 1} : c.Tint() == 2 ? Color{.64f, .87f, 1.f, 1} : Color{.95f, .88f, .70f, 1};
+                marks.push_back({c.Middle, c.Tint() == 1 ? L"CITY OF FIRE" : c.Tint() == 2 ? L"CITY OF FROST" : L"CITY OF THE WINDS", tint, 12});
+            }
+            for (const auto& st : mMap.RingStables)
+                marks.push_back({st.P, L"", st.Ring == 1 ? Color{1.f, .52f, .24f, .9f} : st.Ring == 2 ? Color{.64f, .87f, 1.f, .9f} : Color{.95f, .88f, .70f, .9f}, 5});
             if (mCreaturesOn)
             {
                 const auto& beaten = mCreatures.MountainBeaten();
@@ -2942,6 +3623,16 @@ namespace CaucasianEagle
             ui.Key(L"H", left + kw * .5f, y, kh, Palette::GoldLight);
             ui.Text(words, left + kw + 10 * s, y + (kh - ui.Height(body)) * .5f, body, Palette::Ink);
         }
+        if (mRidePromptFade > 0 && !mGrowthOpen && !mQuestsOpen)
+        {   // by her horse: what G does (NyxaraKit::RidePrompt), as a nest's H is shown; under it if she is in a nest too
+            const float a = mRidePromptFade, kh = 26 * s, y = ui.H * .70f + (NestAt(p.Position) > 0 ? kh + 18 * s : 0.f);
+            const wchar_t* g = Ui::KeyLabel(L"G", 'G');
+            const float kw = ui.KeyWidth(g, kh), w = kw + 10 * s + ui.Width(mRidePrompt, body);
+            const float left = ui.W * .5f - w * .5f;
+            ui.Rect(left - 12 * s, y - 6 * s, w + 24 * s, kh + 12 * s, {.015f, .025f, .04f, .75f * a});
+            ui.Key(g, left + kw * .5f, y, kh, Palette::GoldLight.Fade(a));
+            ui.Text(mRidePrompt, left + kw + 10 * s, y + (kh - ui.Height(body)) * .5f, body, Palette::Ink.Fade(a));
+        }
         if (mSavedMark > 0)
         {   // saved: a gold word under the notice
             const float a = std::clamp(mSavedMark, 0.f, 1.f);
@@ -3028,6 +3719,495 @@ namespace CaucasianEagle
     // TrailStep m; each cave with creatures in it is a line of its own, measured along it as the placing model measures
     // it. The creatures of a group stand round its place: the first in the middle, the others to either side across the
     // way and a step behind, no farther out than the way (WayHalf) keeps them.
+    // What used to wait for the climb's first frame (EaglesAscentGame.h: ReadyAtStart)
+    void EaglesAscentGame::ReadyAtStart(DoorwaysGameHost& host)
+    {
+        auto& world = host.World;
+        if (!world.RuntimeScene || !world.RuntimeScene->Loaded) return;
+        if (mCreaturesOn && !mAroundPlaced) { PlaceAroundNow(host); LoadMark("ready: the groups around the way placed, the steep walls found"); }
+        else
+        {   // (no creatures: the steep walls and her flying body's solid found all the same, before her first step)
+            if (GameSession().SteepGroundBlocks) PrepareDoorwaysRuntimeSceneSteepGround(*world.RuntimeScene);
+            if (GameSession().FlightBodyRadius > 0) PrepareDoorwaysRuntimeSceneFlightSolid(*world.RuntimeScene);
+            LoadMark("ready: the steep walls found");
+        }
+        if (mWaysideOn && !mWayside.Laid())
+        {
+            mWayside.Lay(*world.RuntimeScene, mMap);
+            mWayside.Restore(mSavedJars);
+            char line[160]; std::snprintf(line, sizeof line, "[EAGLES ASCENT] %zu clay jars laid.\n", mWayside.Jars().size());
+            OutputDebugStringA(line);
+            if (mTrace) Evidence(world, ("wayside_jars_" + std::to_string(mWayside.Jars().size())).c_str());
+            LoadMark("ready: the jars laid");
+        }
+        if (mFolkOn && !mFolk.Placed()) { mFolk.Update(world, mMap, 0.f); LoadMark("ready: the townspeople placed"); }
+        if (mGearShown != mGrowth.Gear) { ShowGear(host); LoadMark("ready: her gear's look"); }
+    }
+
+    // The groups around the way on the ground (EaglesAscent::PlaceAround), the engine's steep walls and her flying body's
+    // solid found, the creatures on their lines again (EaglesAscentGame.h: PlaceAroundNow)
+    void EaglesAscentGame::PlaceAroundNow(DoorwaysGameHost& host)
+    {
+        auto& world = host.World;
+        mAroundReport.clear();
+        mMap.PlaceAround(*world.RuntimeScene, &mAroundReport);
+        mAroundPlaced = true;
+        // and the engine's steep walls found now, before her first step (0.4 s on this map)
+        if (GameSession().SteepGroundBlocks) PrepareDoorwaysRuntimeSceneSteepGround(*world.RuntimeScene);
+        if (GameSession().FlightBodyRadius > 0) PrepareDoorwaysRuntimeSceneFlightSolid(*world.RuntimeScene);   // (and her flying body's)
+        StartCreatures();
+        int placed = 0, groups = 0;
+        for (const auto& pl : mMap.Placements) if (pl.Around) { ++groups; if (!pl.Spur.empty()) ++placed; }
+        char line[160]; std::snprintf(line, sizeof line, "[EAGLES ASCENT] %d of %d groups around the way placed.\n", placed, groups);
+        OutputDebugStringA(line);
+        if (mTrace) Evidence(world, ("around_placed_" + std::to_string(placed) + "_of_" + std::to_string(groups)).c_str());
+    }
+
+    // Her gear's look (NyxaraLooks), and its light on her attacks (NyxaraKit): at the start, a gear given, back to the save
+    void EaglesAscentGame::ShowGear(DoorwaysGameHost& host)
+    {
+        int example = 0, tier = 0, theme = 0, level = 0;
+        AscentGrowth::GearLook(mGrowth.Gear, example, tier);
+        AscentGrowth::GearStyle(mGrowth.Gear, theme, level);
+        if (mLooksOn)
+        {
+            const int tiers[AscentGrowth::ItemCount] = {tier, tier, tier};
+            std::string why;
+            if (!NyxaraLooks::Apply(host.Render, host.WorldRender, example, tiers, why)) OutputDebugStringA(("[EAGLES ASCENT] her look: " + why + "\n").c_str());
+        }
+        GetNyxaraKit().SetTrialTheme(theme, level);
+        if (mFlairOn)
+        {   // her gear's flair (her three in one, the Character Lab's 7th: AscentGrowth::GearFlair), and the combo that is its own
+            int flairGear = 0, style = 0; bool own = false, plain = false;
+            AscentGrowth::GearFlair(mGrowth.Gear, flairGear, style, own, plain);
+            if (mFlairThird || (mFlairBlue && plain)) style = 2;   // (to compare: each gear's third; as she set out, SKY WHEEL in her own blue)
+            GetNyxaraKit().SetFlair(flairGear, style, own, plain && !mFlairBlue);
+            GetNyxaraKit().SetAttackCombo(NyxaraKit::FlairCombo(flairGear, style));
+        }
+        mGearShown = mGrowth.Gear;
+        if (mTrace) Evidence(host.World, ("gear_" + std::to_string(mGrowth.Gear)).c_str());
+    }
+
+    namespace
+    {
+        // Whether a point is within c of a tower's stair as testing/MapLab/towerinside.py draws it: of its steps, from the line
+        // of their noses down to their underside (TowerStepUnder under the line of their fronts' feet), or of its top floor's
+        // slab (TowerTopSlab thick, at the top floor's height, but over the stair's last TowerHeadroom m: its opening); c
+        // round the axis as well (c / r). Out of its shaft, no; its newel and its lining are not looked at (they have
+        // collision).
+        bool NearTowerStair(const EaglesAscent::TowerStair& t, float x, float y, float z, float c)
+        {
+            const float rise = t.Rise(), dx = x - t.X, dz = z - t.Z, r = std::hypot(dx, dz);
+            if (rise <= 0 || t.Turn <= 0 || r > t.R) return false;
+            const float alpha = XM_2PI * rise / t.Turn, perTurn = t.Turn / rise;   // (a step's angle; steps a turn)
+            float turned = std::remainder(std::atan2(dx, dz) - t.Start, XM_2PI);
+            if (turned < 0) turned += XM_2PI;
+            const float u0 = turned / alpha, du = c / (std::max)(r, .05f) / alpha, steps = static_cast<float>(t.Steps);
+            const float floorEnd = steps + perTurn - TowerHeadroom / rise;   // (the top floor: from the stair's end round to its opening)
+            const int m0 = static_cast<int>(std::floor(((y - t.Floor) / rise - u0) / perTurn));
+            for (int m = m0 - 1; m <= m0 + 2; ++m)
+            {
+                const float u = u0 + static_cast<float>(m) * perTurn;   // (steps from the first step's front at this angle, a turn apart)
+                if (u < -du) continue;
+                if (u < steps + du)
+                {
+                    if (y >= t.Floor + (u - du) * rise - TowerStepUnder - c && y <= (std::min)(t.Floor + (u + du + 1) * rise, t.Top) + c)
+                        return true;
+                }
+                else if (u < floorEnd + du && y >= t.Top - TowerTopSlab - c && y <= t.Top + c) return true;
+            }
+            return false;
+        }
+    }
+
+    // The towers' stairs (EaglesAscentGame.h: TowerStairs)
+    void EaglesAscentGame::TowerStairs(DoorwaysGameHost& host, float dt, bool allowed)
+    {
+        auto& world = host.World; auto& p = world.MainPlayer; auto& session = GameSession(); auto& cam = world.MainCamera;
+        auto& kit = GetNyxaraKit();
+        const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
+        const bool carried = kit.Riding() || kit.SoulState() == 1 || kit.SoulState() == 3;   // (on a horse; her soul throwing her, pulling her back)
+        int in = -1;
+        if (!flying && !carried)
+            for (size_t i = 0; i < mMap.TowerStairs.size(); ++i)
+            {
+                const auto& t = mMap.TowerStairs[i];
+                const float dx = p.Position.x - t.X, dz = p.Position.z - t.Z;
+                if (dx * dx + dz * dz < t.R * t.R && p.Position.y > t.Floor - .6f && p.Position.y < t.Ceiling) { in = static_cast<int>(i); break; }
+            }
+        if (in != mTowerIn)
+        {
+            if (mTowerIn >= 0)
+            {   // out of it: the camera as it was (its pivot eased back, below)
+                session.CameraLiftUnder = mTowerLiftWas;
+                if (mTowerFollowWas > 0) cam.FollowDistance = mTowerFollowWas;
+                if (mTowerNearWas > 0) cam.NearZ = mTowerNearWas;
+                mTowerFollowWas = mTowerNearWas = -1;
+            }
+            if (in >= 0)
+            {
+                mTowerLiftWas = session.CameraLiftUnder; mTowerFollowWas = cam.FollowDistance;
+                mTowerNearWas = cam.NearZ; cam.NearZ = TowerNearZ;
+            }
+            mTowerIn = in; mTowerOnStair = false; mTowerWay = 0;
+        }
+        float sideWant = 0, wantOut = 0;
+        if (in >= 0)
+        {
+            const auto& t = mMap.TowerStairs[static_cast<size_t>(in)];
+            const float dx = p.Position.x - t.X, dz = p.Position.z - t.Z;
+            const float r = std::hypot(dx, dz), a = std::atan2(dx, dz);
+            const float yawWas = p.Yaw; bool traceW = false; int traceUp = -1;   // (the tower test's trace, below)
+            // where she is on the stair: the turn of it nearest her feet, at her angle round it
+            float turned = std::remainder(a - t.Start, XM_2PI);
+            if (turned < 0) turned += XM_2PI;
+            turned += XM_2PI * std::round((p.Position.y - t.Floor - .5f * t.Rise() - t.Turn * turned / XM_2PI) / t.Turn);
+            const float sweep = t.Sweep();
+            const bool onStair = r > t.Newel && turned > -.12f && turned < sweep + .05f &&
+                                 std::abs(p.Position.y - t.At(std::clamp(turned, 0.f, sweep))) < .9f;
+            const float went = mTowerOnStair && onStair ? std::clamp(std::remainder(a - mTowerAngle, XM_2PI), -.5f, .5f) : 0.f;
+            mTowerOnStair = onStair; mTowerAngle = a;
+            mTowerOff = onStair ? 0.f : mTowerOff + dt;
+            if (mTowerOff > .3f) mTowerWay = 0;
+            const float line = t.Newel + TowerLine * (t.R - t.Newel);   // (her line up it)
+            bool going = false;
+            if (onStair)
+            {
+                cam.Yaw = std::remainder(cam.Yaw + went, XM_2PI);         // the view goes round with her
+                const bool played = session.Unattended && session.ScriptedAlongFacing;
+                const bool keyW = (allowed && IsDoorwaysKeyDown('W')) || (played && session.ScriptedMove == 'W');
+                const bool keyS = (allowed && IsDoorwaysKeyDown('S')) || (played && session.ScriptedMove == 'S');
+                going = keyW != keyS && kit.SpeedScale() > 0;
+                traceW = keyW;
+                if (!keyW && !keyS) mTowerWay = 0;
+                if (going)
+                {   // she is turned along the stair, up it or down it as she faces as she sets off (stepping back, S, the other
+                    // way; kept while that key is held: a frame finding her facing across it does not turn her round): round
+                    // it by the chord of a frame's step, and back toward her line within a metre or so
+                    const float speed = std::hypot(p.ActualVelocity.x, p.ActualVelocity.z);
+                    const float chord = .5f * speed * dt / (std::max)(r, .3f);
+                    const float back = std::clamp(1.2f * (r - line), -.5f, .5f);
+                    const float up = a + XM_PIDIV2 + back + chord, down = a - XM_PIDIV2 - back - chord;
+                    const bool facesUp = std::cos(p.Yaw - (a + XM_PIDIV2)) >= 0;
+                    traceUp = facesUp ? 1 : 0;
+                    const int key = keyW ? 'W' : 'S';
+                    if (mTowerWay == 0 || mTowerKey != key) { mTowerWay = (keyW ? facesUp : !facesUp) ? 1 : -1; mTowerKey = key; }
+                    const float way = mTowerWay > 0 ? up : down;
+                    const float face = keyW ? way : way + XM_PI;
+                    p.Yaw = std::remainder(p.Yaw + went, XM_2PI);
+                    p.Yaw = std::remainder(p.Yaw + std::remainder(face - p.Yaw, XM_2PI) * (std::min)(1.f, dt * 14), XM_2PI);
+                    // going on (W), the view comes round behind her
+                    if (keyW) cam.Yaw = std::remainder(cam.Yaw + std::remainder(p.Yaw - cam.Yaw, XM_2PI) * (1 - std::exp(-dt / .35f)), XM_2PI);
+                }
+            }
+            // her pace: round the stair at most TowerTurnRate a second (Shift TowerTurnRun, Ctrl TowerTurnWalk); on its floors
+            // at most TowerRoomSpeed (her jog is 9.6 m/s, the room 2.7 to 5 m across)
+            const float reach = (std::max)(r, line);
+            const float most = onStair ? TowerTurnRate * reach : TowerRoomSpeed;
+            const float mostRun = onStair ? TowerTurnRun * reach : TowerRoomSpeed * 1.3f;
+            p.MoveSpeed = (std::min)(p.MoveSpeed, most);
+            if (session.FastMultiplier > 1 && p.MoveSpeed > .01f) session.FastMultiplier = std::clamp(mostRun / p.MoveSpeed, 1.f, session.FastMultiplier);
+            session.SlowWalkSpeed = (std::min)(session.SlowWalkSpeed, onStair ? TowerTurnWalk * reach : TowerRoomSpeed * .6f);
+            if (mTowerTest)
+            {   // (testing: each frame in a shaft kept, the last 90; when, climbing with W held, the frame that decides her way
+                // finds her facing down it after facing up it, they go to tower_flip.tsv by the log: what turned her)
+                char row_[320];
+                std::snprintf(row_, sizeof row_, "%.3f\t%d\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%d\t%d\t%d\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%s",
+                              mClock, in, p.Position.y - t.Floor, r, turned, a, yawWas, p.Yaw, std::cos(yawWas - (a + XM_PIDIV2)),
+                              onStair ? 1 : 0, going ? 1 : 0, traceW ? 1 : 0, traceUp, std::hypot(p.ActualVelocity.x, p.ActualVelocity.z),
+                              p.ActualVelocity.y, p.MoveSpeed, kit.SpeedScale(), p.IsGrounded ? 1 : 0, kit.ShownClip().c_str());
+                if (mTowerTrace.size() < 90) mTowerTrace.emplace_back(row_); else mTowerTrace[mTowerTraceAt % 90] = row_;
+                ++mTowerTraceAt;
+                if (traceUp >= 0 && mTowerStep == 4)
+                {
+                    if (traceW && mTowerWasUp && traceUp == 0)
+                    {
+                        std::ofstream f(std::filesystem::path(mLog).parent_path() / "tower_flip.tsv", std::ios::app);
+                        f << "flip\ttower " << in << " at " << mClock << " s\n"
+                          << "clock\ttower\tup_m\tr\tturned\ta\tyaw_was\tyaw\tfacing_up\ton\tgoing\tw\tup\tspeed\tvy\tmove\tpace\tgrounded\tclip\n";
+                        const size_t n = mTowerTrace.size();
+                        for (size_t k = 0; k < n; ++k) f << mTowerTrace[(mTowerTraceAt + k) % n] << '\n';
+                    }
+                    mTowerWasUp = traceUp == 1;
+                }
+                else if (mTowerStep != 4) mTowerWasUp = true;
+            }
+            // the camera: behind her and over her, inside the shaft (as far across as the newel and the lining let it), the
+            // ground behind her not raising it; going up or down the stair the view eases down to it (TowerPitch), and in the
+            // shaft it is kept within TowerPitchLeast..TowerPitchMost; out of the stair (below)
+            const float pivotR = t.Newel + .35f, room = t.R - .3f;
+            const float across = std::clamp(std::sqrt((std::max)(0.f, room * room - pivotR * pivotR)), .8f, TowerCamera);
+            if (going) cam.Pitch += (TowerPitch - cam.Pitch) * (1 - std::exp(-dt / .5f));
+            cam.Pitch += (std::clamp(cam.Pitch, TowerPitchLeast, TowerPitchMost) - cam.Pitch) * (1 - std::exp(-dt / .3f));
+            const float behind = (std::min)(TowerCamera, across / (std::max)(.5f, std::cos(cam.Pitch)));
+            cam.FollowDistance += (behind - cam.FollowDistance) * (1 - std::exp(-dt / .2f));
+            wantOut = behind;
+            session.CameraLiftUnder = 0;
+            if (r > 1e-3f) sideWant = (std::max)(0.f, r - pivotR) * ((-std::cos(cam.Yaw) * dx + std::sin(cam.Yaw) * dz) / r);
+        }
+        // the camera's pivot moved toward the newel along the camera's right (CameraSideOffset), eased in and out
+        if (in >= 0 || mTowerSide != 0)
+        {
+            mTowerSide += (sideWant - mTowerSide) * (1 - std::exp(-dt / .15f));
+            if (in < 0 && std::abs(mTowerSide) < .002f) mTowerSide = 0;
+            session.CameraSideOffset = mTowerSide;
+        }
+        // her height as the engine's camera follows it (CameraController::UpdateFollow: eased by CameraPivotSmoothing, in the
+        // air four times faster, at most CameraPivotLagMost from hers; anew after a jump of 3 m)
+        if (session.CameraPivotSmoothing > 0 && mTowerPivotSet && dt > 0 && std::abs(p.Position.y - mTowerPivotY) <= 3)
+        {
+            mTowerPivotY += (p.Position.y - mTowerPivotY) * (1 - std::exp(-dt / (session.CameraPivotSmoothing * (p.IsGrounded ? 1.f : .25f))));
+            if (session.CameraPivotLagMost > 0)
+                mTowerPivotY = std::clamp(mTowerPivotY, p.Position.y - session.CameraPivotLagMost, p.Position.y + session.CameraPivotLagMost);
+        }
+        else mTowerPivotY = p.Position.y;
+        mTowerPivotSet = true;
+        // the camera out of the stair: its way out from its pivot (where the engine will put it: CameraPivotHeight over her
+        // height as it follows it, CameraSideOffset along the view's right; the orbit's pitch at most CameraOrbitMaxPitch)
+        // held where it would come within TowerCameraClear of the stair as drawn (NearTowerStair: neither the steps' nor the
+        // top floor's underside has collision), but no nearer her than TowerCameraLeast; its pivot raised (the kit sets its
+        // height each frame, in its Update just before this: this is added to it) as far as TowerPivotLift, in fifths, as
+        // lets its way out reach the whole distance wanted clear of the stair (the fire towers, their turns taller; the turn
+        // over her leaves the others none), eased in and out
+        const EaglesAscent::TowerStair* tower = in >= 0 ? &mMap.TowerStairs[static_cast<size_t>(in)] : nullptr;
+        const float sy = std::sin(cam.Yaw), cy = std::cos(cam.Yaw);
+        const float orbit = (std::min)(cam.Pitch, session.CameraOrbitMaxPitch), sp = std::sin(orbit), cp = std::cos(orbit);
+        const float px = p.Position.x + cy * session.CameraSideOffset, pz = p.Position.z - sy * session.CameraSideOffset;
+        const auto clearOut = [&](float pivotY, float most)
+        {   // (how far out from a pivot that high the camera's way stays clear of the stair, up to most)
+            float clear = 0;
+            const int samples = static_cast<int>(std::ceil(most / .05f));
+            for (int k = 1; k <= samples; ++k)
+            {
+                const float d = (std::min)(.05f * static_cast<float>(k), most);
+                if (NearTowerStair(*tower, px - cp * sy * d, pivotY - sp * d, pz - cp * cy * d, TowerCameraClear)) break;
+                clear = d;
+            }
+            return clear;
+        };
+        float pivotWant = 0;
+        if (tower)
+            for (int k = 5; k > 0; --k)
+                if (const float lift = TowerPivotLift * static_cast<float>(k) / 5.f;
+                    clearOut(mTowerPivotY + session.CameraPivotHeight + lift, wantOut) >= wantOut - .05f) { pivotWant = lift; break; }
+        if ((tower || mTowerPivot != 0) && kit.Ready())
+        {
+            mTowerPivot += (pivotWant - mTowerPivot) * (1 - std::exp(-dt / .25f));
+            if (!tower && mTowerPivot < .002f) mTowerPivot = 0;
+            session.CameraPivotHeight += mTowerPivot;
+        }
+        if (tower)
+            cam.FollowDistance = (std::min)(cam.FollowDistance,
+                                            (std::max)(clearOut(mTowerPivotY + session.CameraPivotHeight, cam.FollowDistance), TowerCameraLeast));
+    }
+
+    // The towers' test (CAUCASIAN_EAGLE_DEMO=18; EaglesAscentGame.h: TowerTest)
+    void EaglesAscentGame::TowerTest(DoorwaysGameHost& host, float dt)
+    {
+        auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& cam = world.MainCamera;
+        const auto& kit = GetNyxaraKit();
+        session.ScriptedMove = 0; session.ScriptedFast = false; session.ScriptedAlongFacing = true; session.ScriptedSteer = 0;
+        if (mClock < 3) return;
+        host.Combat.RestorePlayerHealth(world, 10000);
+        const auto table = std::filesystem::path(mLog).parent_path() / "tower.tsv";
+        const auto row = [&](const std::string& line) { std::ofstream(table, std::ios::app) << line << '\n'; };
+        const auto secs = [](float v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); return std::string(b); };
+        const auto& towers = mMap.TowerStairs;
+        if (mTowerStep < 0)
+        {
+            std::ofstream(table, std::ios::trunc) << "what\tstyle\tresult\tin_s\tup_s\tclimbed_m\tout_s\tdown_s\tcamera_out\tcamera_cut\tcut_under_top_m\tlift_m\tfollow_m\tnote\n";
+            mTowerList.clear();
+            const std::string pick = Env("CAUCASIAN_EAGLE_TOWERS");
+            if (pick.empty() || pick == "all") for (size_t i = 0; i < towers.size(); ++i) mTowerList.push_back(static_cast<int>(i));
+            else
+            {
+                std::istringstream in(pick); std::string w;
+                while (std::getline(in, w, ','))
+                    if (const int i = std::atoi(w.c_str()); !w.empty() && i >= 0 && i < static_cast<int>(towers.size())) mTowerList.push_back(i);
+            }
+            int counts[3] = {};
+            for (const auto& t : towers) ++counts[t.Style == "fire" ? 1 : t.Style == "frost" ? 2 : 0];
+            row("towers\t" + std::to_string(towers.size()) + "\tstone " + std::to_string(counts[0]) + ", fire " + std::to_string(counts[1]) +
+                ", frost " + std::to_string(counts[2]) + "\t\t\t\t\t\t\t\ttested " + std::to_string(mTowerList.size()));
+            if (towers.empty() || mTowerList.empty()) { row("NO_TOWERS"); ++mTowerBad; }
+            mTowerPick = 0; mTowerStep = 0; mTowerClock = 0;
+            return;
+        }
+        if (mTowerPick >= static_cast<int>(mTowerList.size()))
+        {
+            row(mTowerBad == 0 ? "TOWER_PASS" : "TOWER_FAIL\tbad=" + std::to_string(mTowerBad));
+            Evidence(world, mTowerBad == 0 ? "TOWER_PASS" : "TOWER_FAIL");
+            session.ScriptedAlongFacing = false;
+            mTowerTest = false; PostQuitMessage(mTowerBad == 0 ? 0 : 2);
+            return;
+        }
+        const int index = mTowerList[static_cast<size_t>(mTowerPick)];
+        const auto& t = towers[static_cast<size_t>(index)];
+        mTowerClock += dt;
+        const std::string name = "tower_" + std::to_string(index) + "_" + t.Style;
+        const float dx = p.Position.x - t.X, dz = p.Position.z - t.Z, r = std::hypot(dx, dz);
+        const float line = t.Newel + TowerLine * (t.R - t.Newel);
+        const float here = std::remainder(std::atan2(dx, dz) - t.Yaw, XM_2PI);   // (her angle round it from its front)
+        const auto onArc = [&](float angle, float radius, float& x, float& z) { x = t.X + radius * std::sin(t.Yaw + angle); z = t.Z + radius * std::cos(t.Yaw + angle); };
+        const auto toward = [&](float x, float z) { p.Yaw = std::atan2(x - p.Position.x, z - p.Position.z); };
+        const auto view = [&](float yaw) { cam.Yaw = std::remainder(cam.Yaw + std::remainder(yaw - cam.Yaw, XM_2PI) * (std::min)(1.f, dt * 5), XM_2PI); };
+        const auto shot = [&](const std::string& what) { if (!mTourShots.empty()) { const std::string n = name + "_" + what; mTourShot = std::wstring(n.begin(), n.end()); } };
+        const auto next = [&](bool ok, const std::string& note)
+        {
+            if (!ok) ++mTowerBad;
+            while (mTowerDone.size() < 5) mTowerDone.push_back("-");
+            char cutWhere[64] = "-", lift[64] = "-", back[64] = "-";
+            if (mTowerCamCut > 0) std::snprintf(cutWhere, sizeof cutWhere, "%.2f to %.2f", mTowerCutLeast, mTowerCutMost);
+            if (mTowerUnderTurn > 0)
+            {
+                std::snprintf(lift, sizeof lift, "%.2f to %.2f (%.2f)", mTowerLiftLeast, mTowerLiftMost, mTowerLiftSum / static_cast<float>(mTowerUnderTurn));
+                std::snprintf(back, sizeof back, "%.2f to %.2f", mTowerBackLeast, mTowerBackMost);
+            }
+            row(std::to_string(index) + "\t" + t.Style + "\t" + (ok ? "PASS" : "FAIL") + "\t" + mTowerDone[0] + "\t" + mTowerDone[1] + "\t" + mTowerDone[2] + "\t" +
+                mTowerDone[3] + "\t" + mTowerDone[4] + "\t" + std::to_string(mTowerCamOut) + " of " + std::to_string(mTowerCamIn) + "\t" +
+                std::to_string(mTowerCamCut) + " of " + std::to_string(mTowerCamIn) + "\t" + cutWhere + "\t" + lift + "\t" + back + "\t" + note);
+            if (!ok) shot("fail");
+            mTowerDone.clear(); ++mTowerPick; mTowerStep = 0; mTowerClock = 0;
+        };
+        const float inner = (std::max)(t.Newel + .55f, t.R - .8f);   // (inside its door, in the shaft)
+        // (the camera's near plane cutting the stair: the camera within its near plane's corners' reach of the stair, at 16:9)
+        const float nearTan = std::tan(cam.FieldOfViewY * .5f);
+        const auto countCut = [&]()
+        {   // (and how far under its top her feet were then)
+            if (!NearTowerStair(t, cam.Position.x, cam.Position.y, cam.Position.z, cam.NearZ * std::sqrt(1 + nearTan * nearTan * (1 + 256.f / 81.f))))
+                return;
+            const float under = t.Top - p.Position.y;
+            mTowerCutLeast = mTowerCamCut > 0 ? (std::min)(mTowerCutLeast, under) : under;
+            mTowerCutMost = mTowerCamCut > 0 ? (std::max)(mTowerCutMost, under) : under;
+            ++mTowerCamCut;
+        };
+        switch (mTowerStep)
+        {
+        case 0:   // before its door, looking at it (the first of each style is also walked down and out again)
+            Put(host, t.Door, t.Yaw + XM_PI);
+            mTowerDown = true;
+            for (int k = 0; k < mTowerPick; ++k)
+                if (towers[static_cast<size_t>(mTowerList[static_cast<size_t>(k)])].Style == t.Style) mTowerDown = false;
+            mTowerCamOut = mTowerCamCut = mTowerCamIn = mTowerUnderTurn = 0; mTowerCutLeast = mTowerCutMost = 0;
+            mTowerLiftLeast = mTowerLiftMost = mTowerLiftSum = mTowerBackLeast = mTowerBackMost = 0;
+            mTowerDone.clear(); mTowerStep = 1; mTowerClock = 0;
+            return;
+        case 1:   // she stands
+            if (mTowerDown && mTowerClock > 1.2f && mTowerClock - dt <= 1.2f) shot("1_door");
+            if (mTowerClock < 1.6f) return;
+            if (std::hypot(p.Position.x - t.Door.x, p.Position.z - t.Door.z) > 1.5f || std::abs(p.Position.y - t.Door.y) > 1.5f)
+                next(false, "no ground before its door: she is " + secs(p.Position.y - t.Door.y) + " m from it");
+            else { mTowerStep = 2; mTowerClock = 0; }
+            return;
+        case 2:   // in through its door
+        {
+            float x = 0, z = 0; onArc(0, inner, x, z);
+            toward(x, z); view(p.Yaw); session.ScriptedMove = 'W';
+            if (r < t.R - .45f && p.Position.y > t.Floor - .4f) { mTowerDone.push_back(secs(mTowerClock)); mTowerStep = 3; mTowerClock = 0; }
+            else if (mTowerClock > 10) next(false, "not in through its door: " + secs(r - t.R) + " m outside its shaft");
+            return;
+        }
+        case 3:   // to its stair's foot
+        {
+            float x = 0, z = 0; onArc(std::remainder(t.Start - t.Yaw, XM_2PI) + .3f, line, x, z);
+            toward(x, z); view(p.Yaw); session.ScriptedMove = 'W';
+            if (mTowerOnStair) { mTowerStep = 4; mTowerClock = 0; mTowerBest = p.Position.y; mTowerGain = 0; mTowerTook = 0; mTowerLongest = 0; }
+            else if (mTowerClock > 8) next(false, "not onto its stair");
+            return;
+        }
+        case 4:   // up it: W held as a player holds it (the stair turns her: TowerStairs)
+        {
+            session.ScriptedMove = 'W'; session.ScriptedFast = !mTowerDown;
+            if (p.Position.y > mTowerBest + .3f) { mTowerBest = p.Position.y; mTowerGain = 0; } else mTowerGain += dt;
+            mTowerLongest = (std::max)(mTowerLongest, dt);
+            ++mTowerCamIn;
+            if (std::hypot(cam.Position.x - t.X, cam.Position.z - t.Z) > t.R + .05f) ++mTowerCamOut;
+            countCut();
+            if (mTowerOnStair && p.Position.y > t.Floor + t.Turn && p.Position.y < t.Top - .5f)
+            {   // (a turn over her: how far its pivot was raised and how far out the camera was let go)
+                const bool first = mTowerUnderTurn++ == 0;
+                mTowerLiftLeast = first ? mTowerPivot : (std::min)(mTowerLiftLeast, mTowerPivot);
+                mTowerLiftMost = first ? mTowerPivot : (std::max)(mTowerLiftMost, mTowerPivot);
+                mTowerLiftSum += mTowerPivot;
+                mTowerBackLeast = first ? cam.FollowDistance : (std::min)(mTowerBackLeast, cam.FollowDistance);
+                mTowerBackMost = first ? cam.FollowDistance : (std::max)(mTowerBackMost, cam.FollowDistance);
+            }
+            if (mTowerDown)
+            {   // (pictures a quarter of the way up and over half way)
+                const float f = (p.Position.y - t.Floor) / (std::max)(.1f, t.Top - t.Floor);
+                if (mTowerTook == 0 && f > .25f) { mTowerTook = 1; shot("2_stair_low"); }
+                else if (mTowerTook == 1 && f > .6f) { mTowerTook = 2; shot("2_stair_high"); }
+            }
+            if (r > t.R + .3f || p.Position.y < t.Floor - 1.f) next(false, "out of its shaft " + secs(p.Position.y - t.Floor) + " m up");
+            else if (!mTowerOnStair && p.Position.y > t.Top - .25f)
+            {
+                mTowerDone.push_back(secs(mTowerClock)); mTowerDone.push_back(secs(p.Position.y - t.Floor));
+                if (mTowerDown) shot("3_top_floor");
+                mTowerStep = 5; mTowerClock = 0;
+            }
+            else if (mTowerGain > 4)
+            {   // (what she was doing: her clip, on the ground or not, her pace, her facing against the stair's way up there, how
+                // far off her line, whether the stair held her, whether she could go, the longest frame of her climb)
+                char why[256];
+                const float upWay = std::atan2(dx, dz) + XM_PIDIV2;
+                std::snprintf(why, sizeof why, " (%s, %s, %.2f m/s, facing up %.2f, %.2f m off her line, %s, pace %.2f, frames up to %.3f s)",
+                              kit.ShownClip().c_str(), p.IsGrounded ? "grounded" : "in the air", std::hypot(p.ActualVelocity.x, p.ActualVelocity.z),
+                              std::cos(p.Yaw - upWay), r - line, mTowerOnStair ? "on its stair" : "off its stair", kit.SpeedScale(), mTowerLongest);
+                next(false, "stalled " + secs(p.Position.y - t.Floor) + " m up of " + secs(t.Top - t.Floor) + why);
+            }
+            else if (mTowerClock > 90) next(false, "too long up its stair");
+            return;
+        }
+        case 5:   // out to its top: round its top floor from the stair's head to its front, then out
+        {
+            float x = t.TopAt.x, z = t.TopAt.z;
+            if (here < -.35f && r < t.R) onArc((std::min)(here + .6f, 0.f), line, x, z);
+            toward(x, z); view(p.Yaw); session.ScriptedMove = 'W';
+            const float off = std::hypot(p.Position.x - t.TopAt.x, p.Position.z - t.TopAt.z);
+            if (off < .45f && p.Position.y > t.TopAt.y - .4f) { mTowerDone.push_back(secs(mTowerClock)); mTowerStep = 6; mTowerClock = 0; }
+            else if (p.Position.y < t.Top - 1.5f) next(false, "fell from its top floor, " + secs(p.Position.y - t.Floor) + " m up");
+            else if (mTowerClock > 20) next(false, "not out to its top: " + secs(off) + " m from it");
+            return;
+        }
+        case 6:   // at its top, looking out (the picture from before her and aside: her, its top and the land beyond)
+            p.Yaw = t.Yaw; view(t.Yaw + 2.2f); cam.Pitch += (-.12f - cam.Pitch) * (std::min)(1.f, dt * 4);
+            if (mTowerClock > 1.f && mTowerClock - dt <= 1.f) shot("4_top");
+            if (mTowerClock < 1.4f) return;
+            if (!mTowerDown) { next(true, ""); return; }
+            mTowerStep = 7; mTowerClock = 0; mTowerBest = p.Position.y; mTowerGain = 0;
+            return;
+        case 7:   // back in, round its top floor to the stair's head and down it (facing down, W: the stair turns her)
+        {
+            float x = 0, z = 0;
+            if (r > t.R - .3f && p.Position.y > t.Top - .5f) onArc(0, line, x, z);
+            else onArc(here - .6f, line, x, z);
+            toward(x, z); view(p.Yaw); session.ScriptedMove = 'W';
+            if (p.Position.y < mTowerBest - .3f) { mTowerBest = p.Position.y; mTowerGain = 0; } else mTowerGain += dt;
+            ++mTowerCamIn;
+            if (mTowerOnStair && std::hypot(cam.Position.x - t.X, cam.Position.z - t.Z) > t.R + .05f) ++mTowerCamOut;
+            if (mTowerOnStair) countCut();
+            if (!mTowerOnStair && p.Position.y < t.Floor + .3f && r < t.R) { mTowerTook = mTowerClock; mTowerStep = 8; mTowerClock = 0; }
+            else if (r > t.R + .3f && p.Position.y < t.Top - 1.f) next(false, "out of its shaft going down, " + secs(p.Position.y - t.Floor) + " m up");
+            else if (mTowerGain > 6) next(false, "stalled going down, " + secs(p.Position.y - t.Floor) + " m up");
+            else if (mTowerClock > 90) next(false, "too long down its stair");
+            return;
+        }
+        case 8:   // out of its door again
+        {
+            float x = t.Door.x, z = t.Door.z;
+            if (r < t.R + .2f && std::abs(here) > .3f) onArc(0, inner, x, z);
+            toward(x, z); view(p.Yaw); session.ScriptedMove = 'W';
+            if (std::hypot(p.Position.x - t.Door.x, p.Position.z - t.Door.z) < .8f && std::abs(p.Position.y - t.Door.y) < .8f)
+            {
+                mTowerDone.push_back(secs(mTowerTook + mTowerClock)); shot("5_out"); next(true, "down and out again");
+            }
+            else if (mTowerClock > 15) next(false, "not out of its door again: " + secs(std::hypot(p.Position.x - t.Door.x, p.Position.z - t.Door.z)) + " m from it");
+            return;
+        }
+        default: return;
+        }
+    }
+
     void EaglesAscentGame::StartCreatures()
     {
         constexpr float WayHalf = 3.5f;   // m to either side of the way's middle its creatures keep to (it is paved 8 m wide)

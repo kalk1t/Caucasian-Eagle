@@ -10,7 +10,7 @@
 // assets/Compiled/Horses; rigged by art/horses/rig_horses.py: 23 joints, and its seat, stirrups and hooves, <Name>.rig):
 //   TUSHETIAN  the small mountain horse of Tusheti: quick to start and to turn, high leaps, no slower uphill
 //   KABARDIAN  the Kabardian warhorse: steady, and the longest wind (it tires at half the rate)
-//   KARABAKH   the golden Karabakh: the fastest gallop
+//   CAUCASIAN HORSE  the golden Karabakh: the fastest gallop (named so by the owner, 2026-11-27)
 //   RASHI      the winged horse of the tales: its wings open as it leaps; Space held in the air, it glides
 //   FIRE       a horse of fire: embers under its hooves, a burst of them as it lands
 //   FROST      a horse of frost: rime under its hooves and as it lands; it slides wide in its turns
@@ -43,7 +43,9 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -76,6 +78,22 @@ namespace Doorways
         DirectX::XMFLOAT3 Hoof[4]{};              // front left, front right, hind left, hind right (on the ground)
         float Width = .25f;                       // half its barrel's width under the seat
         float Belly = .6f;                        // the height of its belly
+        DirectX::XMFLOAT2 Side[24]{};             // how far it reaches out round its seat (its body, saddle, cloth): (height, reach), low to high
+        int SideCount = 0;
+        DirectX::XMFLOAT3 Bit[2]{};               // the bit's rings: at its mouth's left, at its right (its head carries them)
+        bool HasBit = false;
+        // how far its head, neck and withers reach out to each side, on a grid over (y, z) before its seat (the reins lie
+        // on them): in each cell its reach to its left and right (-1: nothing) and the two joints that carry it there
+        struct Cell
+        {
+            float Out[2] = {-1, -1};
+            int Joint[2] = {0, 0};
+            float Weight[2] = {1, 0};
+        };
+        float MapY = 0, MapZ = 0, MapCell = .03f;
+        int MapRows = 0, MapCols = 0;
+        std::vector<Cell> Map;                    // rows * cols
+        const Cell* CellAt(float y, float z) const;   // (nullptr: nothing there)
         bool Load(const std::filesystem::path& path, std::string& error);
     };
 
@@ -133,6 +151,39 @@ namespace Doorways
         std::wstring Note() const;                // the lab's panel: the horse, its gait, speed and wind
         std::string Log() const;                  // a log's line
 
+        // ---- the Eagle's Ascent's rings (2026-11-27, the owner: "take 3 horses ... so each horse only walk one round
+        // path", and a stable at each ring's ends "where we take and deliver horses"). Off unless SetRing is called (the
+        // Character Lab's horses are as they were). A ring's horse waits by a stable's door; G on it, then it is ridden
+        // where she will, on its ring's way or off it, down the mountain too (2026-11-28), but no further than its stables at
+        // the ring's ends; at a brink it stops unless it leaps; a leap asked with a gap of its way ahead is aimed over it.
+        // G by either stable leaves it there; left anywhere else it waits there. It waits at whichever end she comes to;
+        // she fallen, at the stable it was taken from (Home).
+        struct Stable
+        {
+            DirectX::XMFLOAT3 Wait{};             // where its horse waits (before its door, off the way)
+            float Heading = 0;                    // which way it faces there (along the ring, into it)
+        };
+        void SetWanted(unsigned kinds) { mWanted = kinds; }   // before Load: only these kinds (bit k: kind k) are loaded; 0: all
+        // gaps: its way's gaps to leap (m along the line, m wide)
+        void SetRing(int kind, const std::vector<DirectX::XMFLOAT3>& line, const Stable& first, const Stable& second,
+                     const std::vector<DirectX::XMFLOAT2>& gaps);
+        void Home(WorldState& world);             // she fell: off any, each at the stable it was taken from
+        bool OnRings() const { return !mRings.empty(); }
+        int HomeOf(int kind) const;               // the stable it waits at (0: the one nearer the ring's start, 1), -1 out on its ring, -2 none
+        float AlongOf(int kind) const;            // m along its ring where it is, as last seen (-1: none)
+        float AsideOf(int kind) const;            // m to the right of its way's middle, as last seen
+        static std::wstring RingName(int kind);   // what the game calls it: CAUCASIAN HORSE, FIRE HORSE, FROST HORSE
+        // what G does where she stands, for as long as she stands there (the game's prompt; 2026-11-28, the owner: "close to
+        // horse ,near 1 meter, it should show nyxara that G lets her ride the horse"): RIDE THE ... where G gets her up on
+        // its horse, LEAVE THE ... IN ITS STABLE on it by either of its stables; empty elsewhere, and off the rings
+        const std::wstring& Prompt() const { return mPrompt; }
+        // what it runs into breaks (the game's clay jars): each frame she rides one, where it is, which way it goes, how far it reaches
+        using Trample = std::function<void(const DirectX::XMFLOAT3& at, float yaw, float reach)>;
+        void SetTrample(Trample trample) { mTrample = std::move(trample); }
+        // (tests: a ring's horse put there facing yaw, she with it if she rides it; how fast it goes)
+        void Put(WorldState& world, int kind, const DirectX::XMFLOAT3& at, float yaw);
+        float SpeedOf(int kind) const;
+
       private:
         enum class Ride { None, Mounting, Seated, Dismounting };
         enum Gait { Stand, Walk, Trot, Canter, Gallop, GaitCount };
@@ -143,7 +194,38 @@ namespace Doorways
         void BuildPose(Horse& h);
         void Seat(const WorldState& world, Horse& h, float dt);
         void Hold(bool on);
-        float GroundAt(const WorldState& world, float x, float z, float near, float fallback) const;
+        void LayReins(const Horse& h);            // the reins' pieces this frame (mReinVertices, mReinIndices)
+        void Strap(const std::vector<DirectX::XMFLOAT3>& line, float wide, float thick);
+        float GroundAt(const WorldState& world, float x, float z, float nearY, float fallback) const;
+        // the rings
+        struct RingWay
+        {
+            int Kind = -1;
+            std::vector<DirectX::XMFLOAT3> Line;
+            std::vector<float> Along;             // m along it at each of its points
+            std::vector<DirectX::XMFLOAT2> Gaps;  // its way's gaps: m along its line, m wide
+            Stable Stables[2]{};
+            float StableAlong[2]{};
+            int Home = 0, From = 0;               // the stable it waits at (-1: left out on its ring), the one it was last taken from
+            int Near = 0;                         // its line's point before the horse (searched round the last)
+            float Left = -1;                      // s since she left it out on its ring
+            float AlongNow = 0, AsideNow = 0;
+            bool Placed = false, Refused = false;
+        };
+        RingWay* RingFor(int kind);
+        const RingWay* RingFor(int kind) const;
+        // where a place is on its ring: m along, m to the right of its middle, the way's direction there (level), its height
+        void OnRing(RingWay& r, const DirectX::XMFLOAT3& at, float& along, float& aside, DirectX::XMFLOAT3& dir, float& lineY);
+        DirectX::XMFLOAT3 RingPoint(const RingWay& r, float along) const;   // its line's point so far along
+        void Stabled(WorldState& world, RingWay& r, int which, bool now);   // its horse to wait at that stable (now: put there)
+        void LeftAt(WorldState& world, RingWay& r, std::wstring& notice);    // she got down: by a stable, it stays there; else it waits
+        void RingRules(WorldState& world, float dt);   // (and the prompt: mPrompt)
+        bool HasGround(const WorldState& world, float x, float z, float nearY) const;
+        bool GapAhead(const WorldState& world, const Horse& h, const DirectX::XMFLOAT3& at) const;   // (its ring: a gap within a few strides)
+        std::vector<RingWay> mRings;
+        std::wstring mPrompt;                     // what G does where she stands (Prompt)
+        unsigned mWanted = 0;
+        Trample mTrample;
 
         bool mLoaded = false, mAsked = false, mWantsDown = false;   // (T at speed: reined in, then down)
         int mKind = 0, mWay = 0, mRidden = -1;
@@ -153,6 +235,13 @@ namespace Doorways
         float mFromYaw = 0;
         float mCamLift = 0, mFollowWas = -1;
         float mWingBounce = 0, mSeatWas = 0;
+        float mPull = 0;   // her hands drawn back on the reins (0 .. 1: as it stops or backs)
+        DirectX::XMFLOAT3 mFists[2]{};            // her fists on the reins this frame (the world: as her pose has them)
+        bool mFistsKnown = false;
+        DoorwaysGpuMesh mReinMesh;                // the reins: from the bit over its head and neck to her fists, and between them
+        bool mReinsMade = false;
+        std::vector<DoorwaysGpuDMeshVertex> mReinVertices;
+        std::vector<std::uint32_t> mReinIndices;
         bool mSeatKnown = false;
         float mViewSet = 1e9f, mMouseRest = 0;    // (the view behind the horse as it turns: not while the mouse turns it)
         std::vector<Horse> mHorses;

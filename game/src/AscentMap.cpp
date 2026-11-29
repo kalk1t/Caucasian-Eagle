@@ -25,6 +25,9 @@ namespace CaucasianEagle
         constexpr Color Sea{24 / 255.f, 46 / 255.f, 64 / 255.f, 1};   // (the picture's own edge: build_ascent_map.py's deep sea at 0.7)
         constexpr Color WayGold{1.f, .80f, .38f, 1}, RingLine{.93f, .90f, .78f, 1}, CaveLine{.86f, .42f, .26f, 1};
         constexpr Color GroupRed{.92f, .30f, .26f, 1}, CaveOrange{1.f, .58f, .24f, 1};
+        // the cliff cities' and the stables' colours (2026-11-28): the winds' (the first ring's grey stone), fire's, frost's
+        constexpr Color CityTints[3] = {{.95f, .88f, .70f, 1}, {1.f, .52f, .24f, 1}, {.64f, .87f, 1.f, 1}};
+        Color CityTint(int i) { return CityTints[std::clamp(i, 0, 2)]; }
 
         // a line kept inside a rectangle (Liang-Barsky); false: none of it is
         bool ClipLine(float& x0, float& y0, float& x1, float& y1, float l, float t, float r, float b)
@@ -229,6 +232,10 @@ namespace CaucasianEagle
             case BossBeaten: sign(HudArt::IconSkull, 20 * S, Dim); break;
             case Summit: sign(HudArt::IconMountain, 28 * S, White); break;
             case Start: sign(HudArt::IconAnchor, 22 * S, Moon); break;
+            case City:
+                ui.Icon(HudArt::Glow, p.x, p.y, 76 * S, CityTint(m.Count).Fade(.28f));
+                sign(HudArt::IconFort, 30 * S, CityTint(m.Count)); break;
+            case Stable: sign(HudArt::IconTower, 17 * S, CityTint(m.Count)); break;
             case Group: case CaveGroup:
             {
                 const Color c = m.What == CaveGroup ? CaveOrange : GroupRed;
@@ -242,6 +249,11 @@ namespace CaucasianEagle
             // names beside the nests when close enough
             if ((m.What == Nest || m.What == NestSaved || m.What == Summit) && zoomed > .25f)
                 ui.Text(m.Title, p.x + 18 * S, p.y - 9 * S, Tiny * S, (m.What == Summit ? White : GoldLight).Fade(.85f * zoomed));
+            if (m.What == City)      // (a city's name at any zoom: the owner looks for them)
+            {
+                ui.Text(m.Title, p.x + 23 * S + 1 * S, p.y - 10 * S + 1 * S, Small * S, Black.Fade(.8f));
+                ui.Text(m.Title, p.x + 23 * S, p.y - 10 * S, Small * S, CityTint(m.Count));
+            }
         }
 
         // ---- her: the way she faces, a ring that breathes
@@ -351,6 +363,8 @@ namespace CaucasianEagle
             legend(nullptr, GroupRed, L"Creatures waiting", 3);
             legend(nullptr, CaveOrange, L"Creatures in a cave", 3);
             legend(&HudArt::IconMountain, White, L"Amiran's summit", 0);
+            legend(&HudArt::IconFort, CityTint(0), L"A city by a ring", 0);
+            legend(&HudArt::IconTower, CityTint(0), L"A stable: a ring's horse", 0);
         }
     }
 }

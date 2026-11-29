@@ -1,0 +1,3 @@
+fire 01a21fa1-d8f1-71bd-b28c-ed190564b9a4
+frost 01a21fa1-de1e-742d-b075-0c1f01415f85
+stone 01a21fa1-d314-769e-bf2c-173e76d754a0

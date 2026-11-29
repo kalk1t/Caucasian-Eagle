@@ -1,0 +1,9 @@
+fire_hall 01a22022-c5b2-770b-bf94-a0bb70fe793a
+fire_house 01a22022-b99a-7055-91ce-9b2393b53a3a
+fire_row 01a22022-bf65-7099-af73-dece00197861
+frost_hall 01a22022-d8fd-768e-abd2-ba54ac7364e5
+frost_house 01a22022-cc12-708d-af3e-ae3edfd01599
+frost_row 01a22022-d268-7114-818b-a9ad233db7ad
+stone_hall 01a22022-b31f-75e3-afcc-176f3881cc53
+stone_house 01a22022-a6e1-769d-bf4d-1efe51869b7c
+stone_row 01a22022-ad1f-7605-b385-cf1afc2a1d06
