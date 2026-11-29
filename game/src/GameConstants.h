@@ -37,7 +37,7 @@ namespace CaucasianEagle
     constexpr float StepLength = 1.7f;        // metres on the ground between two footsteps
     constexpr float StepVolume = .4f;
     constexpr float SoundRepeatSeconds = .07f; // the same sound is not started again sooner than this
-    constexpr const char* GameVersion = "0.5.4";
+    constexpr const char* GameVersion = "0.5.5";
     constexpr const wchar_t* UserDataFolder = L"CaucasianEagle"; // %LOCALAPPDATA%\CaucasianEagle: settings and saves
 
     // ---- content
@@ -285,20 +285,33 @@ namespace CaucasianEagle
     constexpr float FormTaken = 0.08f;           // ...less damage taken...
     constexpr float FormScale = 0.03f;           // ...and she stands this much taller
     // The Eagle's Ascent's nine nests (0.5.2 sold a level of her growth at each; 0.5.3 has her gears instead, below): the
-    // crystals' ledger (EaglesAscentGame::Ledger, DEMO=8) still counts the crystals between them.
-    constexpr int AscentMaxLevel = 9;
-    // Her gears (0.5.3, the owner 2026-11-22: three gears, each earned with a set of quests, the nine levels gone; docs/
-    // plan-three-gears-masters.md): her own, THE HIGHLANDS, AMIRANI'S FIRE, MOONLIT. The last is as strong as level 9 was.
+    // souls' ledger (EaglesAscentGame::Ledger, DEMO=8) checks the map has them all.
+    constexpr int AscentNests = 9;
+    // Her gears (0.5.3, the owner 2026-11-22: three gears, the nine levels gone; docs/plan-three-gears-masters.md): her
+    // own, THE HIGHLANDS, AMIRANI'S FIRE, MOONLIT. The last is as strong as level 9 was. Since 0.5.5 each is earned with
+    // her souls (below), as it was with a set of her quests.
     constexpr float GearFlightSeconds[4] = {10, 15, 22, 30};    // how long she flies
     constexpr float GearDamage[4] = {1.f, 1.6f, 2.3f, 3.2f};     // the damage of her blows
     constexpr float GearTaken[4] = {1.f, .8f, .6f, .3f};         // the damage she takes
-    // Her crystals' kinds by the stretch of the way (0.5.3): wind on the way up to the third Eagle Nest (22 % of the way),
-    // fire from there up to the sixth (60 %), ice beyond (AscentGrowth::CrystalKindOf). Her first set of quests is bought
-    // with wind, the second with fire, the third with ice (AscentQuests). (First chosen as the spirits' places, which the
-    // owner took out the same day: "we dont need masters anymore".)
-    constexpr int CrystalNests[2] = {3, 6};
+    // Her souls (0.5.5, the owner 2026-11-29: "make 120 souls for each element"; the quests and the crystals taken out):
+    // wind souls fill her bar first, and full she becomes THE HIGHLANDS; then fire souls, AMIRANI'S FIRE; then ice, MOONLIT.
+    // Every soul she finds is of the element she gathers. 510 in all on the mountain, for her 360: "keep 165 souls in jars,
+    // 165 on towers, 5 each and other 90 spread over rings, 45 first, 30 second and 15 third rings and other 90 spread in
+    // cities 30 each"; the jars "down to 720" groups, "probable once in every 5-7 jars bundle should be one soul bundle
+    // with 1 or 2 or 3 souls"; the potions "same amount ... between that 720 jars". Those that stand about are taken by
+    // touch only (AscentSouls); a jar's fly into her (NyxaraSouls). The creatures leave nothing (for now).
+    constexpr int SoulsPerElement = 120;         // her bar, for each of the three
+    constexpr int JarGroups = 720;               // the clay jars' groups on every road (1,015 in 0.5.4, kept where they were)
+    constexpr int JarSouls = 165;                // the souls in them: 1 to 3 in one jar of a group, a group in every 5 to 7
+    constexpr int JarPotions = 329;              // the potions in them: as many as 0.5.4's jars held
+    constexpr int TowerSouls = 5;                // on the top of every tower (33)
+    constexpr int RingSouls[3] = {45, 30, 15};   // standing on the rings, the first to the third
+    constexpr int CitySouls = 30;                // in each cliff city (3)
+    constexpr int SoulsInAll = 510;              // (the owner's: the souls' ledger checks the map's add up to it)
+    constexpr int SoulDesign = 2;                // the third of each element (the owner: SKY SERPENT, CINDER SWARM, MOON WISP)
+    constexpr int SoulVitals = 2;                // her bars RINGS (the owner: "bar second is choosen"; NyxaraHudState::VitalsStyle)
+    constexpr float SoulsBecomeAfter = .9f;      // s her bar is full before she becomes its element (the Character Lab's)
     constexpr float GearAttackPace = .5f;                         // her skills play at half speed, and her attacks where her gear's flair is off (the owner: "effects and half speed"); her flair's strings have their own pace (NyxaraFlair::Info), her slide its own (NyxaraKit.cpp: SlidePace)
-    constexpr int AscentBossCrystals = 25;       // crystals from a boss of the Ascent (art/map/ascent_creatures.py BOSS_CRYSTALS)
     constexpr int MaxPotions = 5;                // potions she can carry
     constexpr int PotionHeal = 35;               // health from one potion
     constexpr int PotionKey = 'Z';               // drinks one

@@ -2,7 +2,8 @@
 # put by its horse at its first stable and takes it (G); rides it from the stable's yard onto its way and on, 5.5 m off
 # its way on the longest open run of its side short of its first gap (30 m at least; all but its last 12 m, 48 m at
 # most), back on its way and 40 m more; at each of the ring's gaps it is put 55 m short
-# and ridden at it, leaping it (Space), but at the second gap first without Space, where it must stop at the brink; then
+# and ridden at it, leaping it (Space), but at the second gap first without Space, where it must go over its brink and
+# fall into it (2026-11-29; before, it had to stop there), she gets down, it must wait there, and she leaps that gap; then
 # it is put 60 m before the ring's last stable, ridden on (it must stop there, its ring's end) and given back (G). Each
 # ring must break a jar under its hooves and keep within 2.6 m of the ring's middle once on it, but where it is ridden off
 # it (EaglesAscentGame.cpp: RideTest).

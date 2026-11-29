@@ -1,7 +1,7 @@
 #pragma once
 
 #include "AscentGrowth.h"
-#include "AscentQuests.h"
+#include "AscentSouls.h"
 #include "DoorwaysGame.h"
 #include "EaglesAscent.h"
 #include "Growth.h"
@@ -13,6 +13,7 @@
 #include "HerShowcase.h"
 #include "AscentMap.h"
 #include "CityFolk.h"
+#include "NyxaraSouls.h"
 
 #include <array>
 #include <filesystem>
@@ -28,12 +29,15 @@
 // it, never more than three alive at once, and four bosses: the Gveleshapi, the Giant, the Devi Lord and the Eagle in
 // Amiran's court (Journey::UpdateMountain; where they are: art/map/ascent_creatures.py). Nine Eagle Nests are the only
 // places she is saved.
-// 0.5 (the owner, 2026-11-20): she grows as on the road (I: wings, swords, armour, power, defence, for crystals), her
-// wings are her flight (10 s, then 15, 20, 30); crystals come from the creatures and from clay jars beside every road
-// (Wayside); nothing heals her but potions (Z), found in the jars. H at any Eagle Nest saves her, as often as she likes:
-// the nest, her growth, the creatures she has beaten, the jars she has broken.
+// 0.5 (the owner, 2026-11-20): her wings are her flight (10 s, then longer with each gear); nothing heals her but potions
+// (Z), found in the clay jars beside every road (Wayside). H at any Eagle Nest saves her, as often as she likes: the nest,
+// her growth, the creatures she has beaten, the jars she has broken, the souls she has taken.
+// 0.5.5 (the owner, 2026-11-29): she grows by her souls (AscentSouls, NyxaraSouls; GameConstants: SoulsPerElement): 120
+// wind souls make her THE HIGHLANDS, 120 fire AMIRANI'S FIRE, 120 ice MOONLIT. They stand on the towers' tops, on the
+// rings and in the cliff cities (taken by touch), and a few are in the jars (they fly into her). Her quests and their
+// crystals, 0.5.3 to 0.5.4, are gone.
 // When she falls she wakes at the nest she saved at, whole, and all since that save is undone: the creatures she beat
-// since stand on the way again, the jars she broke since are whole.
+// since stand on the way again, the jars she broke since are whole, the souls she took since wait where they were.
 namespace CaucasianEagle
 {
     class Ui;
@@ -72,29 +76,25 @@ namespace CaucasianEagle
         void LoadSave();                           // the last nest and the beaten (AscentSaveFileName)
         void WriteSave() const;
         void NewClimb(Doorways::DoorwaysGameHost& host);   // from the shore, the nests and the beaten forgotten
-        void SaveHere(int station, bool quiet = false);   // H at a nest: all she is and has done, saved (WriteSave); quiet: a level bought, a look put on
-        // I in a nest: the next level of that item bought (its crystals paid, its look put on, saved there); false when
-        // she cannot (not in a nest, at the top, crystals too few)
-        void RollBack();                           // back to the save: her growth, the creatures, the jars
+        void SaveHere(int station, bool quiet = false);   // H at a nest: all she is and has done, saved (WriteSave); quiet: a gear she became
+        void RollBack();                           // back to the save: her growth, the creatures, the jars, the souls
         int NestAt(const DirectX::XMFLOAT3& p) const;   // the station of the nest she stands in; -1
-        void Collect(const Wayside::Gain& gain);   // what a jar or a place gave her
-        void GiveCrystals(int kind, int count);    // (AscentGrowth::CrystalKind)
-        // her quests (0.5.3, AscentQuests): Tab shows them, anywhere (Q until 0.5.4); a set of them done, its gear
-        void QuestsOpen();                                   // the panel (Tab), on the first quest she can take
-        bool TakeQuest(int quest);                           // bought with crystals of its set's kind
-        void CountQuests(int kind, int count);               // (AscentQuests::QuestKind) creatures beaten, jars broken
-        void ReachNest(int station);                         // she stands in that nest (a quest's nest, or one above it, reached)
-        void QuestDone(int quest);
-        void GearIfEarned();                                 // her set all done: its gear at once, saved (she wakes at her last nest)
-        bool Pressed(int key, bool allowed);                 // Press, or the quests' test's key (mTestKey; its Tab is read in Update)
-        // The quests' test (CAUCASIAN_EAGLE_DEMO=11; quests.tsv beside the evidence, and a "picture" row where it holds for one
-        // with the HUD, tools\quest-test.ps1): Tab opens her quests anywhere, the first three offered; bought (Enter, a click, S
-        // then Enter), too few crystals refused, counted only once taken; all three done: THE HIGHLANDS at once, and saved;
-        // the save read back; the next six offered, a nest above the one asked counted; a quest taken after the save rolled
-        // back with her.
-        void QuestTest(Doorways::DoorwaysGameHost& host, float dt);
-        int GroupStretch(int group) const;         // the stretch a group of creatures stands in (its placement's)
-        int HereKind(const DirectX::XMFLOAT3& at) const;   // the kind of crystal where she is (mMap.Locate'd there)
+        void Collect(const Wayside::Gain& gain);   // what a jar gave her (its souls let out, a potion)
+        // Her souls (0.5.5), each frame once the kit has moved her: those she touches taken and sent into her, those near her
+        // standing and the further ones glowing, those that reach her counted; her bar full, she becomes its element
+        // (Become: her next gear, at once, and saved, as a set of her quests gave it until 0.5.4); her HUD's part of it.
+        void Souls(Doorways::DoorwaysGameHost& host, float dt, bool alive);
+        void LaySouls(const WorldState& world);    // their places found on the map's ground (once it is up), as her save has them
+        void Become(Doorways::DoorwaysGameHost& host);
+        void SoulsHud();                           // NyxaraHud's soul bar (RINGS), and her potions beside it
+        int SoulElement() const { return (std::min)(mGrowth.Gear, 2); }   // the element of the souls she finds (all three hers: ice)
+        // The souls' test (CAUCASIAN_EAGLE_DEMO=11, 2026-11-29; gather.tsv beside the evidence, pictures by its runner,
+        // tools\gather-test.ps1): the souls laid (510: the towers', the rings', the cities', the jars'; the jars' 720 groups and
+        // their 329 potions); she is put by souls on towers, rings and in cities and walks into each (taken, it reaches her,
+        // her bar fills); a jar with souls broken (they fly into her); her bar full: THE HIGHLANDS at once, saved, the souls
+        // standing about of fire now; a soul taken after the save given back when she falls (RollBack); the save read back.
+        // GATHER_PASS or GATHER_FAIL.
+        void GatherTest(Doorways::DoorwaysGameHost& host, float dt);
         void DrawNests(Renderer& renderer, const WorldState& world, const DirectX::XMMATRIX& viewProjection);
         std::wstring BackTitle() const;            // "BACK AT THE EAGLE NEST" (or the shore, or a checkpoint: no nests)
         // The creatures' tour (CAUCASIAN_EAGLE_DEMO=3, unattended): she is put on the way before every group and boss in
@@ -161,14 +161,14 @@ namespace CaucasianEagle
         // (and of her window, with her soul away).
         void SoulTest(Doorways::DoorwaysGameHost& host, float dt);
         // CAUCASIAN_EAGLE_DEMO=16: her horses on their rings: taken at a ring's first stable (G), ridden, every gap
-        // leapt, one refused at its brink, the end of the ring held, given back at its last stable (G); jars broken by
+        // leapt, one ridden at without a leap (over its brink it falls), the end of the ring held, given back at its last stable (G); jars broken by
         // its hooves (RideTest). ride.tsv beside the evidence.
         void RideTest(Doorways::DoorwaysGameHost& host, float dt);
         // her horses by ring (NyxaraHorses' kinds): the Karabakh, called the Caucasian horse here, on the first; the fire
         // horse on the second; the frost horse on the third (the owner, 2026-11-27)
         static constexpr int RingHorseCount = 3;
         static constexpr int RingHorse[RingHorseCount] = {2, 4, 5};
-        bool mRideTest = false; int mRideBad = 0, mRideRing = 0, mRideStep = -1, mRideGap = 0, mRideJars = 0, mRideRingJars = 0, mRideLeapt = 0, mRideOnce = 0;
+        bool mRideTest = false; int mRideBad = 0, mRideRing = 0, mRideStep = -1, mRideGap = 0, mRideJars = 0, mRideRingJars = 0, mRideLeapt = 0, mRideOnce = 0, mRideHomeDown = -1;
         bool mRideRefused = false, mRideJumped = false; float mRideClock = 0, mRideAside = 0, mRideStill = 0, mRideFrom = 0, mRideBest = 0, mRideLeapFrom = 0, mRideLeapAt = 0, mRideLand = 0, mRideAskFrom = 0;
         float mRideSide = 0, mRideOff = 0, mRideOffAt = 50, mRideOffFor = 48; DirectX::XMFLOAT3 mRideLeftAt{};   // (its ride off its way; where she left it)
         bool mRideJoined = false;   // (its horse on its way since it was taken: how far it strays counted from then)
@@ -197,27 +197,35 @@ namespace CaucasianEagle
         void Put(Doorways::DoorwaysGameHost& host, const DirectX::XMFLOAT3& at, float yaw);
         // The jars' test (CAUCASIAN_EAGLE_DEMO=4, unattended, 0.5): the jars laid; she is stood before groups
         // of jars up the mountain and cuts (her own blows: the kit's test pilot keys), and they must break; then saved at a
-        // nest, more broken and crystals gained, and rolled back (as when she falls): all must be as saved; then the save
+        // nest, more broken and souls and potions gained, and rolled back (as when she falls): all must be as saved; then the save
         // read back. Writes ways.tsv beside the evidence file (pictures into CAUCASIAN_EAGLE_TOUR_SHOTS); WAYS_PASS or WAYS_FAIL.
         void Ways(Doorways::DoorwaysGameHost& host, float dt);
-        bool mWays = false; int mWaysPhase = 0, mWaysPick = 0, mWaysBad = 0; float mWaysClock = 0; int mWaysHad[3] = {}, mWaysKinds[3] = {};
+        bool mWays = false; int mWaysPhase = 0, mWaysPick = 0, mWaysBad = 0; float mWaysClock = 0;
+        int mWaysHad = 0, mWaysPotions = 0, mWaysWhole[3] = {};   // (her souls and potions as a cut began; the souls and potions in whole jars, the souls left standing)
         // CAUCASIAN_EAGLE_WAYS_DASH=1: at each group she stands on the way beside it, facing it, and slides (F) through it
         // once in place of her three cuts (2026-11-25: her slide is a dash, and breaks the jars beside her way)
         bool mWaysDash = false; float mWaysFrom = 0;
-        int mHereKind = 0;                         // the kind of crystal where she stands (kept while her window's stage holds her)
-        float mCrystalFlash[3] = {};               // 1 a crystal of that kind just gained .. 0 (the HUD's count lights)
-        bool mQuestsOpen = false;                  // her quests' panel (Tab)
-        AscentQuests::Leaving mQuestLeaving;       // the quests just done: their rows' going from the list on the HUD
-        int mQuestRow = 0, mQuestFlashRow = -1;
-        float mQuestsFade = 0, mQuestFlash = 0;
-        bool mQuestTest = false; int mTestKey = 0; // (DEMO=11; a key it presses)
+        // her souls (0.5.5): those standing about (their places), all of them drawn (those standing, on their way, the far
+        // glows); those on their way to her already counted in mGrowth.Souls (so a save made as they fly keeps them); where
+        // her feet were last frame (her way, swept for touches); her bar held full a moment before she becomes it
+        AscentSouls mStanding; Doorways::NyxaraSouls mSoulsFx; bool mSoulsOn = false;
+        std::vector<std::string> mSavedSouls;      // the souls standing about she had taken, as saved
+        int mSoulsOnWay = 0, mSoulsShown = -1;     // (counted, not yet reached her; the element those standing show)
+        DirectX::XMFLOAT3 mSoulsFrom{}; bool mSoulsFromSet = false; float mSoulsFull = 0;
+        // the souls' test (GatherTest)
+        bool mGather = false; int mGatherStep = 0, mGatherBad = 0, mGatherPick = 0, mGatherHad = 0, mGatherTaken = 0, mGatherJar = -1, mGatherWhole = 0;
+        float mGatherClock = 0, mGatherAt = -1, mGatherFrom = 0; int mGatherSaved = 0;
+        std::vector<int> mGatherPicks; std::string mGatherWhat; Doorways::NyxaraKit::Keys mGatherKeys;
+        std::vector<DirectX::XMFLOAT3> mGatherStarts; int mGatherTry = 0;   // (where she may walk to a soul from: tried in turn)
         // The nature test (CAUCASIAN_EAGLE_DEMO=5, 2026-11-20): the grass fields seen at spots up the mountain (pictures,
         // tufts drawn, frame time), then she runs at trunks beside the way and must not go into or through any.
         // nature.tsv beside the evidence; NATURE_PASS or NATURE_FAIL.
         void Nature(Doorways::DoorwaysGameHost& host, float dt);
         // The ground probe (CAUCASIAN_EAGLE_DEMO=6, 2026-11-21, the owner: "whole mountain's grounds or walls should have
         // collisions"): every 16 m over the near and the outer land, where the land is above the sea, the engine's
-        // collision is asked for ground she can stand on within 8 m of the land drawn there. ground.tsv; GROUND_PASS
+        // collision is asked for ground she can stand on within 8 m of the land drawn there; where there is none, the
+        // land too steep there (by the land's heights, or by the collision's steep faces holding a body as hers: the
+        // carved rock, since 2026-11-29 its own collision away from the route too) is a wall. ground.tsv; GROUND_PASS
         // when there is no hole.
         void GroundProbe(Doorways::DoorwaysGameHost& host);
         bool mGround = false; int mGroundWait = 0;
@@ -238,7 +246,7 @@ namespace CaucasianEagle
         std::vector<Journey::MountainCreature> mCreatureList;
         int mSavedNest = 0;                        // the station of the last Eagle Nest she rested at (0: the shore)
         std::vector<std::string> mSavedBeaten;
-        size_t mBeatenWritten = 0;                 // the beaten counted (for their crystals)
+        size_t mBeatenWritten = 0;                 // the beaten told (the trace); since 0.5.5 they leave her nothing
         Growth::State mGrowth, mSavedGrowth;       // her growth now, and as saved (0.5.2: AscentGrowth's rules)
         // her looks (NyxaraLooks, from her bundle's Looks.txt): the levels worn now, as last put on (-1: not yet)
         bool mLooksOn = false; int mGearShown = -1;   // (the gear whose look and light she has on)
@@ -285,7 +293,7 @@ namespace CaucasianEagle
         struct TourStop { int Placement = 0; float Along = 0; };
         bool mTour = false; std::vector<TourStop> mTourStops; int mTourAt = -1, mTourPhase = 0, mTourBad = 0, mTourWoke = 0, mTourCalm = 0, mTourAgain = 0;
         float mTourClock = 0, mTourDamage = 0, mTourOff = 0, mTourFirst = 0; DirectX::XMFLOAT3 mTourStand{};
-        int mTourHad[3] = {};   // her crystals as a stop began
+        int mTourHad = 0;   // her souls as a stop began (since 0.5.5 the creatures leave her none)
         std::string mTourNote, mTourRow; std::filesystem::path mTourShots; std::wstring mTourShot;
         // the finishers' tour (CAUCASIAN_EAGLE_TOUR_FINISH=1 with the creatures' tour): her finishing kill of every creature
         // of the road where it stands; the one she finishes, which finisher, how many of each, none with room, nowhere
@@ -308,9 +316,8 @@ namespace CaucasianEagle
         Mouse ReadMouse(bool inputAllowed) const;
         Mouse mMouse;
         bool mHoldBlade = false;   // a window closed (a click may have closed it): no sword blow until the button is let go
-        // The pointer test (CAUCASIAN_EAGLE_DEMO=7, unattended): her window opened; the pointer moved over each card in
-        // turn and pressed (each must be chosen, then grow one step and cost its crystals, once however long the button
-        // is held); a click where there is no card (nothing); CLOSE clicked (the window closes, the pointer is caught
+        // The pointer test (CAUCASIAN_EAGLE_DEMO=7, unattended): her window opened; a click where there is nothing of the
+        // window's (it turns her, and changes nothing of hers); CLOSE clicked (the window closes, the pointer is caught
         // again, her swords wait for the button); then her menu: rows chosen by the pointer, Continue clicked, Nyxara
         // taken (her window opens, the pointer still free), Esc. pointer.tsv beside the evidence; POINTER_PASS or
         // POINTER_FAIL. At "picture" it holds 3 s with a card chosen (its runner takes a picture of the window).
@@ -326,12 +333,13 @@ namespace CaucasianEagle
         DirectX::XMFLOAT3 mShowWas{}; bool mShowClosed = false;   // (the showcase test: where she stood, and her window closed again)
         bool mShowTest = false; int mShowStep = -1, mShowBad = 0; float mShowClock = 0;
         void ShowTest(Doorways::DoorwaysGameHost& host, float realDt);
-        bool mPointerTest = false; int mPtStep = 0, mPtWait = 0, mPtBad = 0, mPtCrystals = 0, mPtLevel = 0, mPtCost = 0, mPtStation = -1;
-        // The crystals' ledger (CAUCASIAN_EAGLE_DEMO=8, unattended, 0.5.2): once the map's ground is up and the jars laid
-        // and the groups around the way placed, what lies between each two nests is counted: on the way (its groups, its
-        // bosses, the jars beside it) and off it (the caves' groups, the groups around the way, the jars in the caves and
-        // on the rings). Each nest's must pay for a level of all three, the way's part 60 to 70 % of it, every jar
-        // crystal the map gives laid, every group around the way placed. ledger.tsv; LEDGER_PASS or LEDGER_FAIL.
+        bool mPointerTest = false; int mPtStep = 0, mPtWait = 0, mPtBad = 0, mPtSouls = 0;
+        // The souls' ledger (CAUCASIAN_EAGLE_DEMO=8, unattended; the crystals' ledger of 0.5.2 to 0.5.4 until the souls): once
+        // the map's ground is up, the jars laid, the souls standing about placed and the groups around the way placed: the
+        // souls counted where they are (every tower's 5, each ring's 45, 30 and 15, each city's 30, the jars' 165, 510 in
+        // all), the jars' groups (720), their potions (329) and how far apart the groups with souls are (5 to 7); each soul
+        // standing about where she can stand under it; every group around the way placed, and apart as it must be.
+        // ledger.tsv; LEDGER_PASS or LEDGER_FAIL.
         void Ledger(Doorways::DoorwaysGameHost& host);
         bool mLedger = false;
         float mPtX = -1, mPtY = -1, mPtHold = 0, mHudW = 0, mHudH = 0, mHudS = 1; bool mPtDown = false, mPtRight = false, mViewHome = false;

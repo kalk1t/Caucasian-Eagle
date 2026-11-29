@@ -39,6 +39,26 @@ namespace Doorways
         float ChainColour[3][3]{};           // the three ways' colours (0..1, as the screen shows them)
         struct Enemy { float X = 0, Y = 0, Health = 0, Flash = 0; bool Visible = false; };
         Enemy Enemies[8]; int EnemyCount = 0;                // X/Y in 0..1 screen space
+        // Her souls and the way her bars are drawn (2026-11-29; the owner: "instead of number counting souls i want her to
+        // have a loading bar where souls are filling the windy effect soul bar, then fire and icy as it needs ... create 3
+        // soulbar system and i will choose one, those should match her healthbar and fly energy bar"). VitalsStyle 0: her
+        // bars as they were, no soul bar (the game until 0.5.5); 1 GILDED, 2 RINGS (the owner's choice: the game's since 0.5.5), 3 BLADES: her health,
+        // her flying energy and her souls drawn alike (DrawNyxaraHud). SoulElement: the element she gathers (0 wind, 1 fire,
+        // 2 ice; 3: all three are hers); SoulFill 0..1 of its bar; SoulColours: each element's deepest, body and hottest
+        // colour as the screen shows them (NyxaraSouls::Colours, of the souls she gathers). The HUD makes the rest: a
+        // flare at the bar's end as a soul fills it, and as SoulElement goes on to the next, the full bar's flash and the
+        // name of what she became.
+        static constexpr int VitalsStyles = 3;
+        int VitalsStyle = 0;
+        int SoulElement = 0;
+        float SoulFill = 0;
+        float SoulColours[3][3][3]{{{.02f, .29f, .23f}, {.23f, 1.f, .73f}, {.61f, 1.f, .85f}},
+                                   {{1.f, .08f, .02f}, {1.f, .27f, .03f}, {1.f, .68f, .25f}},
+                                   {{.07f, .25f, 1.f}, {.26f, .49f, 1.f}, {.67f, .83f, 1.f}}};
+        // Her potions beside her bars (the game's, 0.5.5; the owner: "also put z potions close to health bar system"): so
+        // many of so many, and the key that drinks one; under her name to the right of her RINGS (the other systems: to the
+        // right of them). Potions under 0: none shown (the Character Lab).
+        int Potions = -1, PotionsMost = 5, PotionKey = 'Z';
     };
     inline NyxaraHudState& NyxaraHud()
     {

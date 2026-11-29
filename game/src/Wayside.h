@@ -3,16 +3,19 @@
 // What lies beside the Eagle's Ascent's roads (game 0.5, the owner, 2026-11-20): clay jars.
 //
 // Clay jars: Georgia's old craft of clay (the qvevri, the wine vessel kept since the eighth millennium BC, the doki jug,
-// the kotso pot, the kvibri). In every road (the way, the caves and the rings round the mountain) every 30 to 50 m a
-// group of 3 to 5 of them stands beside it. Her blades break them (NyxaraKit's blow listener: Strike); what is inside
-// shows then: crystals, a healing potion, or nothing.
+// the kotso pot, the kvibri). In every road (the way, the caves and the rings round the mountain) a group of 3 to 5 of
+// them stands beside it: since 0.5.5 720 groups (the owner, 2026-11-29: "lets decrease the groups of jars down to
+// 720"), of the 1,015 laid every 30 to 50 m as before, kept evenly all along, each where it was. Her blades break them
+// (NyxaraKit's blow listener: Strike), and her horse's hooves; what is inside shows then: souls, a healing potion, or
+// nothing.
 // (The hidden places, 73 cairns with a gold light that paid 8 crystals each, were taken away on 2026-11-21: the owner,
 // "i want those hidden places to be removed fully".)
 // Every jar has an id that is the same every time the map is laid out (its road and its place along it): the Eagle's
 // Ascent's save keeps the broken ones.
-// What they hold (0.5.2, the owner 2026-11-21: between two nests 60-70 % of what a level costs on the way, the rest in
-// the caves and around the way): the map says how many crystals lie in the jars beside the way and off it between each
-// two nests (EaglesAscent::Levels), and they are shared out among the jars there, the same way every time.
+// What they hold (0.5.5; the crystals they held from 0.5.2 to 0.5.4 are gone with the quests they bought): in one group
+// of every 5 to 7 one jar holds 1, 2 or 3 of her souls ("make it hard to find them"), JarSouls in all; JarPotions of the
+// others a potion each, as many as before ("keep the potions same amount and keep them between that 720 jars"); the
+// rest nothing. The same jars, the same way, every time.
 
 #include "Rendering/DoorwaysGpuMesh.h"
 
@@ -39,23 +42,24 @@ namespace CaucasianEagle
             DirectX::XMFLOAT3 P{};
             float Yaw = 0, Size = 1, Tint = 0;
             int Shape = 0;            // 0 qvevri, 1 doki, 2 kotso, 3 kvibri
-            int Crystals = 0;         // what is in it
+            int Souls = 0;            // what is in it: her souls (of the element she gathers when they come out)
             bool Potion = false;
             bool Broken = false;
             bool Way = false;         // beside the way (else in a cave or on a ring round the mountain)
-            int Stretch = 0;          // on the way to nest n (EaglesAscent::StretchAlong, StretchHeight off the way)
         };
         struct Gain
         {
-            int Crystals = 0, Potions = 0, Jars = 0;
-            DirectX::XMFLOAT3 At{};
-            std::vector<std::pair<int, int>> Stretches;   // (its stretch, its crystals) of each jar broken that held some
+            int Souls = 0, Potions = 0, Jars = 0;
+            DirectX::XMFLOAT3 At{};       // the last jar broken (its middle)
+            DirectX::XMFLOAT3 SoulsAt{};  // the jar its souls came out of (its middle)
         };
 
         bool Load(Renderer& renderer, std::string& error);      // the jars' meshes
         bool Laid() const { return mLaid; }
         // the jars along every road (needs the map's ground: once its scene is up)
         void Lay(const DoorwaysRuntimeScene& scene, const EaglesAscent& map);
+        // jars set down by hand in place of the roads' (the Character Lab's, 2026-11-29: a few to break before her)
+        void Put(const std::vector<Jar>& jars) { mJars = jars; mShards.clear(); mLaid = true; }
         // her blow from 'from', facing yaw, reaching reach m within arc degrees of her facing: the jars it breaks
         Gain Strike(const DirectX::XMFLOAT3& from, float yaw, float reach, float arcDegrees);
         void Update(float dt);
@@ -66,7 +70,8 @@ namespace CaucasianEagle
         std::vector<std::string> BrokenIds() const;
         void Restore(const std::vector<std::string>& broken);   // as the save has them
         const std::vector<Jar>& Jars() const { return mJars; }
-        int Unplaced = 0;             // crystals the map gave a stretch with no jar to hold them (Lay)
+        // (Lay) the groups laid along the roads, those kept, and what found no jar to hold it (none, with the roads as they are)
+        int GroupsLaid = 0, Groups = 0, SoulsUnplaced = 0, PotionsUnplaced = 0;
 
     private:
         struct Shard { DirectX::XMFLOAT3 P{}, V{}; float Ground = 0, Spin = 0, Size = .1f, Life = 0, Tint = 0; bool Resting = false; };

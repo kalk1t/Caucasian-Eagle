@@ -1,4 +1,4 @@
-# Starts the staged game with Nyxara in one of her gears, to try it before her quests give it (0.5.3):
+# Starts the staged game with Nyxara in one of her gears, to try it before her souls give it (0.5.3; her quests gave it until 0.5.5):
 #   0 her own, 1 THE HIGHLANDS, 2 AMIRANI'S FIRE, 3 MOONLIT.
 #   tools\play-gear.ps1 -Gear 2
 # The gear is set over her save (CAUCASIAN_EAGLE_GEAR); saving at a nest (H) writes it into the save.

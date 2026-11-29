@@ -237,6 +237,13 @@ namespace CaucasianEagle
         std::vector<Updraft> Updrafts;
         std::vector<Wind> Winds;
         float Summit = 0, TrailLength = 0;
+        // The land's reach: its outer land's box (the sea round it), x0, z0, x1, z1; all 0 without one (2026-11-29: the M
+        // view goes over all of it, the mountain's back widened)
+        DirectX::XMFLOAT4 Reach() const
+        {
+            if (mOuter.Nx < 2 || mOuter.Nz < 2) return {};
+            return {mOuter.X, mOuter.Z, mOuter.X + mOuter.Step * static_cast<float>(mOuter.Nx - 1), mOuter.Z + mOuter.Step * static_cast<float>(mOuter.Nz - 1)};
+        }
         // her state on it
         int Checkpoint = 0;            // the last checkpoint station she stood at
         float Along = 0, OffTrail = 0, Slope = 0;

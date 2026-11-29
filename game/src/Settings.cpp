@@ -42,8 +42,10 @@ namespace CaucasianEagle::Settings
             {L"", L"Restore the defaults", Action}, {nullptr, L"Done", Action}};
 
         // The most frames a second (the owner, 2026-11-26: "can we add settings where player choose between 30/60/120
-        // and unlimited fps?"): the engine's FrameRateLimit, 0 none. With vertical sync on, the screen's own rate is a
-        // limit too, whatever is chosen here.
+        // and unlimited fps?"): the engine's FrameRateLimit, 0 none, 60 at first. With vertical sync on, a frame waits
+        // for the screen where the limit is its rate or less; above it, or with no limit, it does not (2026-11-29, the
+        // owner: "when 120 or nonlimit fps is set that time its stack on 60 fps"; "unlimited i mean as much as current
+        // running pc can": the engine's App::KeepPresentToLimit).
         constexpr int Limits[] = {30, 60, 120, 0};
         constexpr int LimitCount = static_cast<int>(sizeof Limits / sizeof Limits[0]);
 
@@ -288,15 +290,25 @@ namespace CaucasianEagle::Settings
             else ui.RightAligned(text, vx + vw, cy + (ch - ui.Height(Tiny * S)) * .5f, Tiny * S, (i == RowApply && windowChanged ? GoldLight : Faint).Fade(a));
             cy += (RowH + Gap) * S;
         }
-        // under the rows: the keys; on the two rows of the frames, what the two do together (vertical sync holds the frames
-        // to the screen's own rate whatever limit is chosen; without it they are shown at once and may tear)
+        // under the rows: the keys; on the two rows of the frames, what the two do together (vertical sync has each frame
+        // wait for the screen where the limit is its rate or less; above it, or with no limit, frames are shown at once
+        // and may tear, as they may at any limit without it), with this screen's rate (the engine's: 60 if not known)
         const wchar_t* under = L"W  S  choose      A  D  change      ENTER  take      ESC  back      or the mouse";
+        wchar_t told[128] = {};
+        const int screen = link.DisplayRefreshRate > 0 ? link.DisplayRefreshRate : 60;
         if (gRow == RowSync)
-            under = now.Graphics.VSyncEnabled ? L"On: each frame waits for the screen. Never over the screen's rate, never torn."
-                                              : L"Off: each frame is shown at once. Over the screen's rate the picture may tear.";
+        {
+            if (!now.Graphics.VSyncEnabled) under = L"Off: each frame is shown at once. Over the screen's rate the picture may tear.";
+            else if (link.FramesOutrunDisplay)
+            { std::swprintf(told, 128, L"On, but over this screen's %d a second frames don't wait for it and may tear.", screen); under = told; }
+            else { std::swprintf(told, 128, L"On: each frame waits for the screen (%d a second). Never torn.", screen); under = told; }
+        }
         else if (gRow == RowLimit)
-            under = now.Graphics.VSyncEnabled ? L"Vertical sync is on: the screen's own rate is the most as well."
-                                              : L"Vertical sync is off: nothing but this holds the frames. The picture may tear.";
+        {
+            if (now.Graphics.VSyncEnabled) std::swprintf(told, 128, L"This screen shows %d a second. Above it, or with no limit, it may tear.", screen);
+            else std::swprintf(told, 128, L"This screen shows %d a second. Vertical sync is off: it may tear.", screen);
+            under = told;
+        }
         ui.Centered(under, x + w * .5f, cy + 10 * S, Tiny * S, Dim.Fade(a));
 
         // ---- a window change on trial

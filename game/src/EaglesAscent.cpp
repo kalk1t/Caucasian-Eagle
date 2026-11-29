@@ -943,12 +943,16 @@ namespace CaucasianEagle
                 const auto& a = c.Line[i]; const auto& b = c.Line[i + 1];
                 const float ex = b.X - a.X, ez = b.Z - a.Z, l2 = ex * ex + ez * ez;
                 if (l2 < 1e-6f) continue;
-                const float t = std::clamp(((p.x - a.X) * ex + (p.z - a.Z) * ez) / l2, 0.f, 1.f);
+                const float raw = ((p.x - a.X) * ex + (p.z - a.Z) * ez) / l2, t = std::clamp(raw, 0.f, 1.f);
                 const float l = std::sqrt(l2), rx = ez / l, rz = -ex / l;          // level, to the right of a -> b
                 const float cx = a.X + ex * t, cz = a.Z + ez * t;
                 const float across = (p.x - cx) * rx + (p.z - cz) * rz;
                 const float half = a.Half + (b.Half - a.Half) * t, floor = a.Y + (b.Y - a.Y) * t, tall = a.Tall + (b.Tall - a.Tall) * t;
-                if (std::abs(across) > half + .6f || p.y < floor - 1.5f || p.y > floor + tall + .5f) continue;
+                // (past a piece's end only as far as across it, half its width and 0.6 m: that also fills the outside of a bend.
+                // 2026-11-29: unbounded, a piece's line went on straight through the cave's whole box: 82 m past a bend
+                // of a side way 480 m long, 28 m up in the open air in front of a wall, she was "in" it and held under
+                // its roof: the cross test's FLY17. HoldInCave measures to the nearest point of the piece, as this now.)
+                if (std::abs(across) > half + .6f || std::abs(raw - t) * l > half + .6f || p.y < floor - 1.5f || p.y > floor + tall + .5f) continue;
                 const float d = std::abs(across) / std::max(half, .1f) + std::abs(p.y - floor - tall * .4f) / std::max(tall, .1f);
                 if (d < best)
                 {

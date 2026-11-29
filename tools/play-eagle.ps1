@@ -11,7 +11,7 @@ if (-not (Test-Path $exe)) { throw "Not staged: $exe (tools\build.ps1)" }
 $dir = Join-Path $env:TEMP 'caucasian-eagle-play'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $save = Join-Path $dir 'eagle-try.sav'
-@("# tools\play-eagle.ps1: a try at the Eagle", "rules 3", "nest $Nest", "crystals 0 0 0", "potions 5", "gear $Gear") |
+@("# tools\play-eagle.ps1: a try at the Eagle", "rules 4", "nest $Nest", "souls 0", "potions 5", "gear $Gear") |
     Set-Content -LiteralPath $save -Encoding ascii
 $env:CAUCASIAN_EAGLE_ASCENT_SAVE = $save
 try { Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) | Out-Null }

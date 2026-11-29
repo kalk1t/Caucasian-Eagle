@@ -118,10 +118,17 @@ namespace CaucasianEagle
             Yaw += in.Turn * 1.4f * dt;
             if (in.Home) { Focus.x = her.x; Focus.z = her.z; Dist = (std::min)(Dist, 260.f); }
             Dist = std::clamp(Dist, 40.f, Home() * 2.5f);
-            // (the point looked at stays over the mountain and its sea; its height: the land there when close, the
-            // mountain's middle when the whole of it is in view)
-            const float ox = Focus.x - mCentre.x, oz = Focus.z - mCentre.z, off = std::hypot(ox, oz), most = mRadius * 1.3f;
-            if (off > most) { Focus.x = mCentre.x + ox * most / off; Focus.z = mCentre.z + oz * most / off; }
+            // (the point looked at stays over the mountain and its sea: over the land's box when it was given, else near
+            // the trail; its height: the land there when close, the mountain's middle when the whole of it is in view)
+            if (mReach.z > mReach.x && mReach.w > mReach.y)
+            {
+                Focus.x = std::clamp(Focus.x, mReach.x, mReach.z); Focus.z = std::clamp(Focus.z, mReach.y, mReach.w);
+            }
+            else
+            {
+                const float ox = Focus.x - mCentre.x, oz = Focus.z - mCentre.z, off = std::hypot(ox, oz), most = mRadius * 1.3f;
+                if (off > most) { Focus.x = mCentre.x + ox * most / off; Focus.z = mCentre.z + oz * most / off; }
+            }
             const float close = std::clamp((Home() - Dist) / (Home() - 40.f), 0.f, 1.f);
             const float want = (std::max)(0.f, static_cast<float>(land(Focus.x, Focus.z))) * close + (mCentre.y + mSummit * .42f) * (1 - close);
             Focus.y += (want - Focus.y) * (std::min)(1.f, dt * 6);
@@ -139,11 +146,14 @@ namespace CaucasianEagle
             mSetYaw = Yaw; mSetPitch = pitch;
         }
 
-        // Opens it over a trail (the mountain's middle and reach are the trail's), or closes it.
-        void Toggle(Doorways::DoorwaysGameSession& session, Camera& camera, const std::vector<DirectX::XMFLOAT3>& trail, float summit)
+        // Opens it over a trail (the mountain's middle and reach are the trail's; 'reach', x0, z0, x1, z1, the land's box
+        // the point looked at may go over: none, near the trail), or closes it.
+        void Toggle(Doorways::DoorwaysGameSession& session, Camera& camera, const std::vector<DirectX::XMFLOAT3>& trail, float summit,
+                    const DirectX::XMFLOAT4& reach = {})
         {
             if (Open) { Hide(session, camera); return; }
             if (trail.empty()) return;
+            mReach = reach;
             float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f, y0 = 1e9f;
             for (const auto& t : trail) { x0 = (std::min)(x0, t.x); x1 = (std::max)(x1, t.x); z0 = (std::min)(z0, t.z); z1 = (std::max)(z1, t.z); y0 = (std::min)(y0, t.y); }
             Show(session, camera, {(x0 + x1) * .5f, y0, (z0 + z1) * .5f}, (std::max)(x1 - x0, z1 - z0) * .5f * 1.25f, summit);
@@ -185,5 +195,6 @@ namespace CaucasianEagle
         DirectX::XMFLOAT3 mCentre{};
         bool mHeld = false; float mLastX = 0, mLastY = 0;
         float mRadius = 0, mSummit = 0, mMinPitch = 0, mMaxPitch = 0, mFarZ = 0, mFollow = 0, mYaw = 0, mPitch = 0, mSetYaw = 0, mSetPitch = 0, mWheel = 0;
+        DirectX::XMFLOAT4 mReach{};                 // the land's box (Toggle's reach): x0, z0, x1, z1
     };
 }

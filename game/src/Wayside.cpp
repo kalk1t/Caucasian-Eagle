@@ -19,7 +19,7 @@ namespace CaucasianEagle
 
     namespace
     {
-        constexpr float JarStepLeast = 30.f, JarStepMore = 20.f;   // a group every 30 to 50 m along a road (the owner)
+        constexpr float JarStepLeast = 30.f, JarStepMore = 20.f;   // a group laid every 30 to 50 m along a road (the owner, 0.5); JarGroups of them kept
         constexpr float JarSeen = 150.f;                            // m: jars are drawn this near
         constexpr float ShardSeconds = 9.f;
 
@@ -138,6 +138,7 @@ namespace CaucasianEagle
     void Wayside::Lay(const DoorwaysRuntimeScene& scene, const EaglesAscent& map)
     {
         mJars.clear(); mShards.clear();
+        std::vector<std::vector<Jar>> groups;   // (laid in the roads' order: the way, the caves, the rings)
         // the ground there, near y: walkable, and level enough for a jar to stand
         const auto ground = [&](float x, float z, float y, float& out) -> bool
         {
@@ -209,18 +210,12 @@ namespace CaucasianEagle
                                 j.Size = 1.3f * (j.Shape == 0 ? .9f : 1.f) * (.85f + .3f * Hash(j.Id, 8)) * (k == 0 ? 1.1f : 1.f);
                                 j.Yaw = yaw + XM_2PI * Hash(j.Id, 9);
                                 j.Tint = Hash(j.Id, 10);
-                                // what is inside (found out only by breaking it): a crystal or two in three of ten, a potion in
-                                // one of twelve, the rest empty (all the jars of the mountain: about the crystals the creatures leave)
-                                const float inside = Hash(j.Id, 11);
-                                if (inside < .08f) j.Potion = true;
-                                else if (inside < .38f) j.Crystals = Hash(j.Id, 12) < .7f ? 1 : 2;
                                 j.Way = trail;
-                                j.Stretch = trail ? map.StretchAlong(here) : map.StretchHeight(j.P.y);
-                                group.push_back(j);
+                                group.push_back(j);   // (what is inside: below, once all are laid)
                             }
                             if (group.size() >= 3) break;
                         }
-                    if (group.size() >= 3) mJars.insert(mJars.end(), group.begin(), group.end());
+                    if (group.size() >= 3) groups.push_back(group);
                 }
                 walked += seg;
             }
@@ -234,29 +229,48 @@ namespace CaucasianEagle
         }
         for (size_t r = 0; r < map.Rings().size(); ++r) road(map.Rings()[r], {}, "r" + std::to_string(r), false, false);
 
-        // the crystals in them (0.5.2): as many as the map gives each stretch beside the way and off it, shared out
-        // among its jars that hold no potion, one or two each, in the order their own numbers give (the same every
-        // time); past the last nest, none
-        Unplaced = 0;
-        if (!map.Levels.empty())
+        // (0.5.5) JarGroups of them kept, the rest let go evenly along all the roads together (each kept one where it was,
+        // with its id: so a save's broken jars are the same jars)
+        GroupsLaid = static_cast<int>(groups.size());
+        const size_t laid = groups.size(), keep = (std::min)(laid, static_cast<size_t>(JarGroups));
+        std::vector<std::vector<Jar>> kept;
+        for (size_t g = 0; g < laid; ++g)
+            if ((g + 1) * keep / laid > g * keep / laid) kept.push_back(std::move(groups[g]));
+        Groups = static_cast<int>(kept.size());
+        // her souls: one jar of a group in every 5 to 7 (the first among the first six), 1 in seven of ten of them, 2 in
+        // two, 3 in one; then one more or one less in their own order, never under 1 nor over 3, to JarSouls in all
+        std::vector<Jar*> soulJars;
+        for (size_t g = 0, next = static_cast<size_t>(Hash("souls", 13) * 5.999f); g < kept.size(); ++g)
         {
-            for (auto& j : mJars) j.Crystals = 0;
-            for (int k = 1; k <= static_cast<int>(map.Levels.size()); ++k)
-                for (const bool way : {true, false})
-                {
-                    int budget = way ? map.Levels[static_cast<size_t>(k - 1)].WayJars : map.Levels[static_cast<size_t>(k - 1)].SideJars;
-                    std::vector<Jar*> mine;
-                    for (auto& j : mJars)
-                        if (j.Stretch == k && j.Way == way && !j.Potion) mine.push_back(&j);
-                    if (mine.empty()) { Unplaced += budget; continue; }
-                    std::sort(mine.begin(), mine.end(), [](const Jar* a, const Jar* b) { return Hash(a->Id, 11) < Hash(b->Id, 11); });
-                    for (size_t i = 0; budget > 0; i = (i + 1) % mine.size())
-                    {
-                        const int give = (std::min)(budget, Hash(mine[i]->Id, 12) < .7f ? 1 : 2);
-                        mine[i]->Crystals += give; budget -= give;
-                    }
-                }
+            if (g != next) continue;
+            auto& group = kept[g];
+            const std::string& id = group.front().Id;
+            Jar& jar = group[(std::min)(group.size() - 1, static_cast<size_t>(Hash(id, 14) * static_cast<float>(group.size())))];
+            const float many = Hash(id, 15);
+            jar.Souls = many < .7f ? 1 : many < .9f ? 2 : 3;
+            soulJars.push_back(&jar);
+            next += 5 + static_cast<size_t>(Hash(id, 16) * 2.999f);
         }
+        int souls = 0;
+        for (const Jar* j : soulJars) souls += j->Souls;
+        std::sort(soulJars.begin(), soulJars.end(), [](const Jar* a, const Jar* b) { return Hash(a->Id, 17) < Hash(b->Id, 17); });
+        for (size_t i = 0; souls != JarSouls && i < soulJars.size() * 3; ++i)
+        {
+            Jar& j = *soulJars[i % soulJars.size()];
+            if (souls > JarSouls && j.Souls > 1) { --j.Souls; --souls; }
+            else if (souls < JarSouls && j.Souls < 3) { ++j.Souls; ++souls; }
+        }
+        SoulsUnplaced = JarSouls - souls;
+        // the potions: as many as before, in jars without souls, in the order their own numbers give
+        std::vector<Jar*> others;
+        for (auto& group : kept)
+            for (auto& j : group)
+                if (j.Souls == 0) others.push_back(&j);
+        std::sort(others.begin(), others.end(), [](const Jar* a, const Jar* b) { return Hash(a->Id, 11) < Hash(b->Id, 11); });
+        const size_t potions = (std::min)(others.size(), static_cast<size_t>(JarPotions));
+        for (size_t i = 0; i < potions; ++i) others[i]->Potion = true;
+        PotionsUnplaced = JarPotions - static_cast<int>(potions);
+        for (auto& group : kept) mJars.insert(mJars.end(), group.begin(), group.end());
 
         mLaid = true;
     }
@@ -274,9 +288,9 @@ namespace CaucasianEagle
             if (d > reach + r) continue;
             if (d > r + .3f && arcDegrees < 359.f && (dx * ax + dz * az) / d < cosArc) continue;
             j.Broken = true;
-            gain.Crystals += j.Crystals; gain.Potions += j.Potion ? 1 : 0; ++gain.Jars;
-            if (j.Crystals > 0) gain.Stretches.emplace_back(j.Stretch, j.Crystals);
+            gain.Souls += j.Souls; gain.Potions += j.Potion ? 1 : 0; ++gain.Jars;
             gain.At = {j.P.x, j.P.y + .5f * j.Size, j.P.z};
+            if (j.Souls > 0) gain.SoulsAt = gain.At;
             // its sherds: they fly from where it stood, fall to the ground and lie there a while
             const float height = (j.Shape == 0 ? 1.1f : j.Shape == 1 ? .92f : .6f) * j.Size;
             for (int k = 0; k < 16; ++k)

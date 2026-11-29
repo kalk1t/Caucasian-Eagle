@@ -7,8 +7,8 @@
 #   (<cave>: its number among the map's cave records; at, lo, hi: m along its line from its first point)
 # around <id> <fixed|patrol> <along> <side> <count> <kind>...   (a group around the way, at m along it, off it
 #   to its side: 1 its right going up, -1 its left; the game finds its place there on ground she can walk to)
-# level <n> <price> <way jars> <side jars>   (her growth: the price of level n of her wings, swords or armour, at an
-#   Eagle Nest; and the crystals the clay jars hold on the way to nest n: those beside the way, and those off it)
+# level <n> <price> <way jars> <side jars>   (0.5.2's levels and 0.5.3's crystals: the price of level n of her wings,
+#   swords or armour, and the crystals the jars held on the way to nest n; kept as they were, unused since 0.5.5)
 level 1 8 10 0
 level 2 14 11 11
 level 3 21 6 22
@@ -91,20 +91,21 @@ group way-7200 fixed 62.48 3966.64 2329.43 1.2751 7240.0 7219.0 7280.0 0.0 1 uai
 group way-7300 fixed -28.28 4018.50 2353.52 1.7176 7336.0 7296.0 7376.0 0.0 1 uaig
 group way-7400 fixed -83.31 4036.51 2388.62 2.4438 7404.0 7364.0 7444.0 0.0 1 devi
 group way-7500 fixed -122.26 4117.63 2472.78 -1.8891 7508.0 7468.0 7548.0 0.0 1 uaig
-cave cave-11 fixed -312.51 6.96 19.71 2.6103 11 42.1 12.1 48.1 0.0 3 ali ali chinka
-cave cave-12 fixed -132.71 100.07 168.56 -2.7606 12 39.0 9.0 45.0 0.0 2 ali ali
-cave cave-13 fixed -31.38 1057.66 692.42 2.8739 13 26.3 0.0 32.3 0.0 2 kudiani kudiani
-cave cave-08 patrol -288.25 1570.91 994.90 -1.8792 8 126.6 96.6 156.6 20.0 2 kudiani chinka
-cave cave-02 patrol -287.41 2071.93 1225.30 2.1133 2 70.3 40.3 100.3 20.0 1 ochokochi
-cave cave-14 fixed -386.57 2369.29 1356.20 1.1799 14 35.2 5.2 41.2 0.0 2 almasty chinka
-cave cave-15 fixed -480.95 2475.37 1515.58 1.4029 15 27.7 0.0 33.7 0.0 2 ali ali
-cave cave-07 patrol -253.23 2656.57 1656.45 -1.6908 7 121.1 91.1 151.1 20.0 1 kudiani
-cave cave-16 fixed -456.63 2802.83 1703.64 0.8658 16 40.8 10.8 46.8 0.0 1 kaji
-cave cave-09 patrol -336.54 3040.05 1907.84 2.4127 9 142.8 112.8 172.8 20.0 2 kaji kaji
-cave cave-04 patrol -444.27 3233.87 2016.86 2.7962 4 75.9 45.9 105.9 20.0 2 kaji chinka
-cave cave-03 patrol -219.20 3603.07 2200.10 0.8910 3 66.9 36.9 96.9 20.0 1 kaji
-cave cave-17 fixed 116.29 3955.89 2375.67 -2.9609 17 18.5 0.0 24.5 0.0 2 kudiani kudiani
-cave cave-18 fixed -49.91 4044.53 2428.93 -2.7778 18 34.3 4.3 40.3 0.0 3 kaji kaji almasty
+cave cave-08 fixed -312.14 -2.95 5.14 2.0365 8 31.0 1.0 37.0 0.0 2 chinka chinka
+cave cave-09 fixed -128.41 94.72 163.54 -2.4932 9 33.8 3.8 39.8 0.0 3 chinka chinka chinka
+cave cave-11 fixed -12.45 1055.84 694.93 -2.3655 11 36.0 6.0 42.0 0.0 2 kudiani kudiani
+cave cave-12 fixed -372.46 1557.28 973.06 -2.5400 12 41.9 11.9 47.9 0.0 3 ochokochi ochokochi kudiani
+cave cave-13 fixed -258.28 2056.16 1203.81 1.7787 13 33.6 3.6 39.6 0.0 2 kaji kaji
+cave cave-14 fixed -15.05 2307.73 1424.23 -2.7032 14 28.2 0.0 34.2 0.0 2 almasty almasty
+cave cave-15 fixed -385.43 2368.49 1360.32 1.3408 15 30.7 0.7 36.7 0.0 2 almasty chinka
+cave cave-16 fixed -473.95 2473.64 1518.82 1.5179 16 20.8 0.0 26.8 0.0 2 ali ali
+cave cave-01 patrol -299.31 2657.76 1623.49 -1.1705 1 74.9 44.9 104.9 20.0 1 almasty
+cave cave-17 fixed -449.65 2797.73 1723.21 1.7319 17 26.1 0.0 32.1 0.0 1 kaji
+cave cave-02 patrol -303.99 3042.73 1854.38 2.3053 2 82.0 52.0 112.0 20.0 2 kaji chinka
+cave cave-18 fixed -435.11 3219.48 1975.81 2.1979 18 37.3 7.3 43.3 0.0 2 kudiani kudiani
+cave cave-00 patrol -220.00 3599.55 2197.74 0.8524 0 70.4 40.4 100.4 20.0 1 almasty
+cave cave-03 patrol 158.14 3952.91 2426.68 -2.3438 3 83.9 53.9 113.9 20.0 1 kudiani
+cave cave-19 fixed -50.27 4044.83 2423.78 -2.6356 19 31.7 1.7 37.7 0.0 2 devi kaji
 around around-0922 fixed 922.0 1 2 kudiani kudiani
 around around-1860 fixed 1860.0 1 2 almasty almasty
 around around-2048 fixed 2048.0 -1 2 chinka chinka
@@ -113,7 +114,6 @@ around around-2662 fixed 2662.0 -1 3 ochokochi ochokochi kudiani
 around around-2930 fixed 2930.0 -1 2 almasty almasty
 around around-3234 fixed 3234.0 -1 2 almasty almasty
 around around-3634 fixed 3634.0 1 1 kaji
-around around-3974 fixed 3974.0 1 3 ochokochi ochokochi ali
 around around-4772 fixed 4772.0 1 2 uaig almasty
 around around-5148 fixed 5148.0 -1 2 kaji kaji
 around around-5842 fixed 5842.0 1 1 uaig

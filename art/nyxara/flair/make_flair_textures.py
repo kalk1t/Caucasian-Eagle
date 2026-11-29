@@ -2,8 +2,8 @@
 
     python make_flair_textures.py <out folder> [preview.jpg]
 
-FlairAtlas.png, 2048 x 3072, four cells of 512 across and six down (row by row; the names below; the last two rows'
-spare cells are empty). In every cell:
+FlairAtlas.png, 2048 x 3072, four cells of 512 across and six down (row by row; the names below; since 2026-11-29 the
+last two are her souls' own, SNOWFLAKE and SWIRL, game/src/NyxaraSouls.cpp). In every cell:
     alpha  the shape, as a height: the shader wears it away from its low parts up (a trail's tail goes in streaks)
     red    how much of the vertex's colour it takes (1 nearly everywhere)
     green  how white-hot it is there (a slash's edge, a spark's heart): added white, as bright as the colour
@@ -16,7 +16,7 @@ import cv2
 N = 512
 CELLS = ['GLOW', 'STREAK', 'SLASH_RAZOR', 'SLASH_SILK', 'SLASH_HEAVY', 'SMOKE', 'STAR', 'RING',
          'FLAME', 'SHARD', 'FEATHER', 'CRACK', 'BURST', 'DEBRIS', 'STAIN', 'WISP',
-         'NEEDLE', 'SPLAT', 'SWIPE', 'SHOCK', 'SMOKE2', 'FLAME2']
+         'NEEDLE', 'SPLAT', 'SWIPE', 'SHOCK', 'SMOKE2', 'FLAME2', 'SNOWFLAKE', 'SWIRL']
 COLS, ROWS = 4, 6
 
 
@@ -309,6 +309,51 @@ def flame2():
     return cell(a, hot=np.clip(1 - d * 1.7, 0, 1) * smooth(.4, .95, Y) * .35)
 
 
+def snowflake():
+    """ice's star (her souls of ice, 2026-11-29): six arms out of a little six-sided plate, each with four pairs of
+    branches at sixty degrees, shorter toward its tip, which ends in a point; white-hot toward its middle"""
+    def draw(c, s):
+        m = s / 2
+        def line(p, q, thick):
+            cv2.line(c, (int(round(p[0])), int(round(p[1]))), (int(round(q[0])), int(round(q[1]))), 255, max(1, int(round(thick))), cv2.LINE_AA)
+        for k in range(6):
+            ang = k * np.pi / 3 - np.pi / 2
+            ux, uy = np.cos(ang), np.sin(ang)
+            line((m + ux * .10 * m, m + uy * .10 * m), (m + ux * .88 * m, m + uy * .88 * m), s * .012)
+            for t, length, thick in ((.30, .25, .010), (.48, .22, .009), (.65, .16, .008), (.79, .09, .007)):
+                base = (m + ux * t * m, m + uy * t * m)
+                for side in (-1, 1):
+                    a2 = ang + side * np.pi / 3
+                    line(base, (base[0] + np.cos(a2) * length * m, base[1] + np.sin(a2) * length * m), s * thick)
+            tip = (m + ux * .88 * m, m + uy * .88 * m)
+            for side in (-1, 1):
+                a2 = ang + np.pi + side * .5
+                line(tip, (tip[0] + np.cos(a2) * .06 * m, tip[1] + np.sin(a2) * .06 * m), s * .006)
+        plate = np.array([[m + np.cos(k * np.pi / 3) * .13 * m, m + np.sin(k * np.pi / 3) * .13 * m] for k in range(6)], np.int32)
+        cv2.polylines(c, [plate], True, 255, max(1, int(s * .008)), cv2.LINE_AA)
+    img, soft = lines(draw, .8)
+    a = np.clip(img * 1.25 + soft * .6 + np.exp(-(R / .12) ** 2) * .45, 0, 1) * smooth(1., .93, R)
+    return cell(a, hot=np.clip(img * smooth(.8, .1, R) * .6 + np.exp(-(R / .07) ** 2), 0, 1))
+
+
+def swirl():
+    """wind turning on itself, seen face on (her souls of wind, 2026-11-29): three arms winding in to its eye, thin there
+    and wider outward, torn into streaks along their way, white-hot along their inner edges"""
+    ang = np.arctan2(DY, DX)
+    r = np.clip(R, 1e-3, None)
+    phase = ang * 3 / 6.2832 + 1.2 * np.log(r)
+    arm = .5 + .5 * np.cos(6.2832 * phase)
+    width = .55 - .3 * smooth(.1, .8, r)
+    body = smooth(1 - width, 1., arm)
+    polar = fbm(N, N, 3, 40, 162, 4, tile=True)
+    streaks = cv2.remap(polar, (phase % 1.).astype(np.float32) * (N - 1), np.clip(r, 0, 1).astype(np.float32) * (N - 1), cv2.INTER_LINEAR)
+    reach = smooth(.04, .22, r) * smooth(.98, .7, r)
+    eye = np.exp(-(r / .09) ** 2) * .55
+    a = np.clip(body * (.3 + .7 * smooth(.25, .75, streaks)) * reach + eye, 0, 1)
+    inner = smooth(1 - width * .35, 1., .5 + .5 * np.cos(6.2832 * (phase - .04)))
+    return cell(a, hot=np.clip(inner * reach * .55 + eye * 1.4, 0, 1))
+
+
 def make_atlas():
     made = [
         glow(), streak(),
@@ -316,7 +361,7 @@ def make_atlas():
         slash(edge_at=.16, edge_wide=.075, body_long=.42, streaks_y=12, streaks_x=2, body=.78, rag=.42, decay=.85, seed=21, wave=.035),
         slash(edge_at=.10, edge_wide=.045, body_long=.50, streaks_y=16, streaks_x=3, body=.95, rag=.85, decay=1.0, seed=27, second=.55),
         smoke(), star(), ring(), flame(), shard(), feather(), crack(), burst(), debris(), stain(), wisp(),
-        needle(), splat(), swipe(), shock(), smoke2(), flame2()]
+        needle(), splat(), swipe(), shock(), smoke2(), flame2(), snowflake(), swirl()]
     assert len(made) == len(CELLS) <= COLS * ROWS
     atlas = np.zeros((ROWS * N, COLS * N, 4), np.float32)
     for i, c in enumerate(made):

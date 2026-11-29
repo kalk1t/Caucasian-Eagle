@@ -2,21 +2,17 @@
 
 // How Nyxara grows on the Eagle's Ascent (0.5.3, the owner 2026-11-22), and her window there (the I key).
 //
-// "we will only have 3 gears ... we dont need 9level system anymore"; "nyxara can open quests with Q ... first nyxara can
-// buy these three tasks, then when she completes she becomes new look and then she can buy 6 and then after finish
-// these 6 then 9". She sets out in her own gear (0); each set of her quests (AscentQuests) done gives her a whole gear,
-// in this order (docs/plan-three-gears-masters.md):
-//   1 THE HIGHLANDS    3 quests, wind crystals   (THE HIGHLANDS' third tier of wings, swords and armour)    her blue, and wind
-//   2 AMIRANI'S FIRE   6 quests, fire crystals   (AMIRANI'S FIRE's second tier)                             fire
-//   3 MOONLIT          9 quests, ice crystals    (MOONLIT's third tier)                                     ice and crystal
+// "we will only have 3 gears ... we dont need 9level system anymore". She sets out in her own gear (0); her souls give
+// her a whole gear each time her bar is full (0.5.5, the owner 2026-11-29, in place of her sets of quests and their
+// crystals: "fully remove quests and crystal economy ... we have souls now"), in this order:
+//   1 THE HIGHLANDS    120 wind souls   (THE HIGHLANDS' third tier of wings, swords and armour)    her blue, and wind
+//   2 AMIRANI'S FIRE   120 fire souls   (AMIRANI'S FIRE's second tier)                             fire
+//   3 MOONLIT          120 ice souls    (MOONLIT's third tier)                                     ice and crystal
 // She always wears the newest. A gear is her look, her attacks' light and her combo (her flair: NyxaraKit::SetFlair,
 // her three in one, the Character Lab's 7th: GearFlair; her skills' light NyxaraKit::SetTrialTheme), and her strength: how long she
 // flies, the damage she deals and takes (GameConstants: Gear...), and a little taller with each (Form).
-// The state is Growth::State::Gear: EaglesAscentGame keeps it and saves it.
-//
-// Crystals (0.5.3) are of three kinds, wind, fire and ice, each the price of a set of her quests. The creatures and clay
-// jars of a stretch of the way (between two nests) leave its kind: wind up to the third nest, fire up to the sixth, ice
-// beyond (GameConstants CrystalNests). Growth::State::AscentCrystals.
+// The state is Growth::State::Gear and Growth::State::Souls (those of the element she gathers): EaglesAscentGame keeps
+// them and saves them; her souls are AscentSouls (those that stand about), Wayside (those in jars) and NyxaraSouls.
 
 #include "Growth.h"
 
@@ -37,7 +33,7 @@ namespace CaucasianEagle
         float FlightSeconds(int gear);
 
         const wchar_t* GearTitle(int gear);                // "AS SHE SET OUT", "THE HIGHLANDS", ...
-        const wchar_t* GearEarned(int gear);               // "", "Earned with her first three quests.", ...
+        const wchar_t* GearEarned(int gear);               // "", "Hers with 120 wind souls.", ...
         std::wstring GearItem(int gear, int item);         // "Wings of the royal eagle", ...
         void GearLook(int gear, int& example, int& tier);  // NyxaraLooks: its example (0-based) and tier (0 her own)
         void GearStyle(int gear, int& theme, int& level);  // NyxaraKit::SetTrialTheme's
@@ -47,16 +43,7 @@ namespace CaucasianEagle
         struct Tint { float R, G, B; };
         Tint GearColour(int gear);                         // her own grey, THE HIGHLANDS gold, the fire's embers, moonlight
 
-        enum CrystalKind { WindCrystal, FireCrystal, IceCrystal };
-        constexpr int CrystalKinds = 3;
-        int CrystalKindOf(int stretch);                    // a stretch's kind (EaglesAscent::StretchAlong / StretchHeight)
-        const wchar_t* CrystalName(int kind);              // "wind", "fire", "ice"
-        const char* CrystalId(int kind);                   // the same, for the tests' tables
-        const wchar_t* CrystalFor(int kind);               // "for the Highlands", ...: the gear whose quests it buys
-        Tint CrystalColour(int kind);
-        int AllCrystals(const Growth::State& state);       // the three together
-
-        // her state made whole: gear 0..3, crystals and potions in their bounds
+        // her state made whole: gear 0..3, her souls and potions in their bounds
         void Clamp(Growth::State& state);
 
         struct View
@@ -66,7 +53,8 @@ namespace CaucasianEagle
             float Flash = 0;             // 1 a gear just given .. 0
             bool AtNest = false;
             int PotionHeal = 0;
-            int HereKind = 0;            // the kind of crystal where she is
+            float SoulFill = 0;          // 0..1 her bar of the element she gathers (Now.Gear), as the HUD shows it
+            float SoulColour[3][3] = {}; // each element's light, as a screen shows it (NyxaraSouls::Colours: its body)
         };
         void Draw(Ui& ui, const View& view);
     }

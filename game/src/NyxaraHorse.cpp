@@ -114,8 +114,15 @@ namespace Doorways
         constexpr float MountSeconds = .75f, DismountSeconds = .6f;
         // the rings (the Eagle's Ascent): how far beyond a stable at a ring's end a ridden horse goes, and within how far of its
         // way (aside, under) that end holds (off the mountain's ways nothing of its ring does); how far before its front it
-        // looks for ground (none: a brink, it stops unless it leaps); how near a stable's door G leaves it there
-        constexpr float RingBeyond = 6.f, EndAside = 30.f, EndUnder = 15.f, BrinkAhead = .35f, StableNear = 16.f;
+        // looks for ground (none: a brink, where a leap asked for a gap ahead is taken); how near a stable's door G leaves it
+        // there
+        // (StableNear 16 until 2026-11-29: the ways three times as wide, a stable's waiting place stands 15.2 m from its way's
+        // middle, 10 before; held RingBeyond past it at the ring's end, a horse on its way's far side is 23.8 m from it)
+        constexpr float RingBeyond = 6.f, EndAside = 30.f, EndUnder = 15.f, BrinkAhead = .35f, StableNear = 24.f;
+        // a horse that cannot carry her (CannotCarry): fallen more than FallFree m since it left the ground, or held off its
+        // feet a second; left so in the air, it falls on alone, and fallen more than FallHome m, or FallHomeSeconds s, it is
+        // gone from its way: back to the stable it came from
+        constexpr float FallFree = 6.f, FallHome = 40.f, FallHomeSeconds = 4.f;
         // a leap asked on its ring with a gap ahead (2026-11-28): taken at the gap's brink, if asked within so many m of its
         // front, going no slower than so many m/s, within so many s
         constexpr float LeapAskAhead = 7.f, LeapAskPace = 2.f, LeapAskFor = 1.5f;
@@ -237,6 +244,8 @@ namespace Doorways
         float AirTime = 0, LeapTime = -1;
         float LeapAsked = -1;                // (its ring) s since a leap was asked with a gap ahead: taken at its brink
         float LeapFloor = 1e9f;              // its leap carried while over this height (LeapFall); none on the ground
+        float DriftVy = 0, DriftTime = -1, DriftFrom = 0;   // left in the air (she got off it as it fell): m/s up, s since (-1: not), the height it fell from
+        float DriftVx = 0, DriftVz = 0;                      // (and its pace on as it falls, m/s)
         bool Aimed = false; float AimYaw = 0; // a leap aimed over a gap of its ring: which way it goes
         int AirBeats = 0;
         bool Gliding = false;
@@ -367,7 +376,7 @@ namespace Doorways
             h.Pos = Add(at, Mul(right, apart * static_cast<float>(i)));
             h.Pos.y = GroundAt(world, h.Pos.x, h.Pos.z, at.y, at.y);
             h.Yaw = h.TravelYaw = h.YawWas = yaw;
-            h.Speed = h.Fwd = h.Side = 0; h.Called = false;
+            h.Speed = h.Fwd = h.Side = 0; h.Called = false; h.DriftTime = -1; h.AirTime = 0;
         }
     }
 
@@ -416,9 +425,11 @@ namespace Doorways
         {
             mAsked = false;
             if (mRide == Ride::Seated)
-            {   // standing, she gets down; going, it is reined in first (T again: on)
+            {   // standing, she gets down; going, it is reined in first (T again: on); where it cannot carry her, falling far or
+                // held off its feet, she gets off it at once (below)
                 const Horse& h = mHorses[static_cast<size_t>(mRidden)];
-                if (std::abs(h.Fwd) > 1.5f || !p.IsGrounded)
+                if (CannotCarry(world)) mWantsDown = true;
+                else if (std::abs(h.Fwd) > 1.5f || !p.IsGrounded)
                 {
                     mWantsDown = !mWantsDown;
                     notice = mWantsDown ? L"WHOA" : L"ON";
@@ -443,6 +454,7 @@ namespace Doorways
                     mRide = Ride::Mounting; mRideTime = 0;
                     mFrom = p.Position; mFromYaw = p.Yaw; mTo = h.Pos;
                     h.Called = false; h.HasGoal = false; h.Speed = 0; h.Gear = 0; h.Spurred = 0; h.Graze = 0; h.GrazeTime = 0;
+                    h.DriftTime = -1; mAirTop = p.Position.y; mAirStill = 0;   // (CannotCarry: from here)
                     Hold(true);
                     mFollowWas = world.MainCamera.FollowDistance;
                     world.MainCamera.FollowDistance = (std::max)(mFollowWas, 6.2f);
@@ -512,9 +524,25 @@ namespace Doorways
         mWingBounce = 0;
         if (mRidden >= 0) Seat(world, mHorses[static_cast<size_t>(mRidden)], dt);
         if (mWantsDown && mRide == Ride::Seated)
-        {   // down on its left, or its right, or where it stands, once it stands
+        {   // down on its left, or its right, or where it stands, once it stands; where it cannot carry her (CannotCarry), off it
+            // at once, in the air, as it falls on alone (Wander). (2026-11-29, the ride test: ridden over the brink of a gap along
+            // a cliff on the frost ring, a horse fell on down the mountain's side, never on its feet, and G could not get her off)
             Horse& h = mHorses[static_cast<size_t>(mRidden)];
-            if (std::abs(h.Fwd) < 1.2f && p.IsGrounded)
+            if (CannotCarry(world))
+            {   // (off it from this frame, up out of its saddle to her stirrups' height and springing off its back, 4 m/s up from
+                // it: then her own fall, glide or flight; the horse waits where it comes down, or goes home)
+                h.DriftVy = (std::min)(0.f, p.ActualVelocity.y); h.DriftTime = 0; h.DriftFrom = mAirTop;
+                h.DriftVx = p.ActualVelocity.x; h.DriftVz = p.ActualVelocity.z;
+                const float stand = (std::min)(mSaddle.Stirrup[0].y, mSaddle.Stirrup[1].y);
+                Drop(world);
+                mBlend = {};
+                if (stand > p.Position.y && stand < p.Position.y + 2.f &&
+                    (!world.RuntimeScene || !IsDoorwaysRuntimeSceneBlockedForPlayer(*world.RuntimeScene, {p.Position.x, stand + .05f, p.Position.z}, .35f, 1.4f)))
+                    p.Position.y = stand;
+                p.VerticalVelocity = h.DriftVy + 4.f;
+                CaucasianEagle::Sound::Play("nyxara/wing", .5f);
+            }
+            else if (std::abs(h.Fwd) < 1.2f && p.IsGrounded)
             {
                 mWantsDown = false;
                 mFrom = p.Position;
@@ -559,6 +587,13 @@ namespace Doorways
         h.Grounded = p.IsGrounded;
         h.Vy = p.VerticalVelocity;
         if (h.Grounded && h.LeapTime > .2f) { h.LeapFloor = 1e9f; h.Aimed = false; }   // (down)
+        if (p.IsGrounded) { mAirTop = p.Position.y; mAirStill = 0; }   // (CannotCarry)
+        else
+        {
+            mAirTop = (std::max)(mAirTop, p.Position.y);
+            const float moving = std::hypot(p.ActualVelocity.x, p.ActualVelocity.z) + std::abs(p.ActualVelocity.y);
+            mAirStill = moving < .5f ? mAirStill + dt : 0.f;
+        }
         const bool pressW = c.W && !h.Was.W, pressS = c.S && !h.Was.S, pressA = c.A && !h.Was.A, pressD = c.D && !h.Was.D;
         const bool pressShift = c.Shift && !h.Was.Shift, pressSpace = c.Space && !h.Was.Space;
         h.Was = c;
@@ -790,8 +825,8 @@ namespace Doorways
         XMFLOAT3 go = Add(Mul(Ahead(h.TravelYaw), h.Speed), Mul(RightOf(h.Yaw), side));
         if (RingWay* r = RingFor(h.Kind))
         {   // on its ring (the Eagle's Ascent): where she rides it, on its way or off it (2026-11-28, the owner: "let us move out
-            // of path ... and let it jump out of the mountains if player want"); beyond its ring's ends no further; at a brink it
-            // stops unless it leaps; a leap asked with a gap ahead is aimed over it
+            // of path ... and let it jump out of the mountains if player want"); beyond its ring's ends no further; a leap asked
+            // with a gap ahead is aimed over it from its brink; over any other brink it goes, and falls
             float along = 0, aside = 0, lineY = 0; XMFLOAT3 dir{};
             OnRing(*r, p.Position, along, aside, dir, lineY);
             const bool byWay = std::abs(aside) < EndAside && p.Position.y > lineY - EndUnder;
@@ -802,23 +837,15 @@ namespace Doorways
                 if (std::abs(h.Speed) > 1) notice = L"ITS RING ENDS HERE";
                 h.Speed = 0; h.Spurred = 0; h.Gear = (std::min)(h.Gear, 0); h.Burst = 0;
             }
-            if (h.Grounded && std::abs(h.Speed) > 1e-3f)
-            {   // a brink before it (a gap in the way): it will not go over but in a leap (Space: it is in the air already).
-                // At any pace (2026-11-28: held at a brink with W it set off again every frame, under 0.3 m/s not looked at,
-                // and crept over it in some 15 s)
-                const float sense = h.Speed > 0 ? 1.f : -1.f, reach = (sense > 0 ? h.Nose : h.Haunch) + BrinkAhead;
+            if (h.Grounded && h.LeapAsked >= 0 && h.Speed > 1e-3f)
+            {   // a leap asked a few strides before a gap of its way (Space): taken at the gap's brink. Asked for none, it does
+                // not stop at a brink: over it it goes, and falls (2026-11-29, the owner: "when we reach the edge its getting
+                // blocked - it should not work like that , it should fall if where crossed the edges"; from 2026-11-27 it
+                // stopped at every brink but in a leap, and on a pylon's top beam of a walk, a brink on every side, the owner
+                // could not ride it off)
                 const XMFLOAT3 f = Ahead(h.TravelYaw);
-                if (!HasGround(world, p.Position.x + f.x * reach * sense, p.Position.z + f.z * reach * sense, p.Position.y))
-                {
-                    if (h.LeapAsked >= 0 && sense > 0) { if (!aim(*r)) leap(); r->Refused = false; }   // (asked a few strides before: here)
-                    else
-                    {
-                        h.Speed = 0; h.Spurred = 0; h.Gear = (std::min)(h.Gear, 0); h.Burst = 0; go = {0, 0, 0};
-                        if (!r->Refused) { notice = L"IT STOPS AT THE BRINK: SPACE TO LEAP"; CaucasianEagle::Sound::Play("horse/neigh", .55f); }
-                        r->Refused = true;
-                    }
-                }
-                else r->Refused = false;
+                if (!HasGround(world, p.Position.x + f.x * (h.Nose + BrinkAhead), p.Position.z + f.z * (h.Nose + BrinkAhead), p.Position.y))
+                    if (!aim(*r)) leap();
             }
             if (mTrample) mTrample(p.Position, h.Yaw, 1.1f + .3f * size);
         }
@@ -856,12 +883,45 @@ namespace Doorways
     }
 
     // ---- a horse she does not ride: standing, grazing, or coming to her
+    bool NyxaraHorses::CannotCarry(const WorldState& world) const
+    {
+        const auto& p = world.MainPlayer;
+        return mRide == Ride::Seated && !p.IsGrounded && (mAirTop - p.Position.y > FallFree || mAirStill > 1.f);
+    }
+
     void NyxaraHorses::Wander(WorldState& world, Horse& h, float dt)
     {
         const auto& p = world.MainPlayer;
         const KindSpec& k = Kinds[h.Kind];
         const float size = k.Seat / 1.5f;
         h.Clock += dt;
+        if (h.DriftTime >= 0)
+        {   // left in the air as it fell (CannotCarry): it falls on alone, at the pace it had, to the first ground it can stand
+            // on; fallen far (FallHome m from where it left the ground) or long, it is gone from its ring's way: back to the
+            // stable it came from (out of a ring, on the ground under it). (The ground it finds is ground to stand on: a face
+            // too steep for it, it goes through, as into the rock, and is gone home at FallHome)
+            h.DriftTime += dt;
+            h.DriftVy += p.GravityAcceleration * dt;
+            h.Pos.x += h.DriftVx * dt; h.Pos.z += h.DriftVz * dt;
+            const float to = h.Pos.y + h.DriftVy * dt;
+            const auto g = world.RuntimeScene ? QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, h.Pos.x, h.Pos.z, to - .05f, h.Pos.y + .3f)
+                                              : DoorwaysGroundQueryResult{};
+            h.Pos.y = g.Hit ? g.GroundY : to;
+            if (g.Hit) h.DriftTime = -1;
+            else if (h.DriftFrom - h.Pos.y > FallHome || h.DriftTime > FallHomeSeconds)
+            {
+                h.DriftTime = -1;
+                if (RingWay* r = RingFor(h.Kind)) Stabled(world, *r, r->From, true);
+                else if (world.RuntimeScene)
+                {
+                    const auto under = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, h.Pos.x, h.Pos.z, h.Pos.y - 2000.f, h.Pos.y);
+                    if (under.Hit) h.Pos.y = under.GroundY;
+                }
+            }
+            h.Grounded = h.DriftTime < 0; h.Vy = h.DriftTime < 0 ? 0.f : h.DriftVy;
+            h.Speed = h.Fwd = h.Side = 0;
+            return;
+        }
         h.Grounded = true; h.Vy = 0; h.LeapTime = -1; h.Gliding = false;
         const bool held = static_cast<size_t>(mRidden) < mHorses.size() && &mHorses[static_cast<size_t>(mRidden)] == &h;   // (she gets on or down)
         float want = 0, turn = 0;
@@ -1392,7 +1452,8 @@ namespace Doorways
         h.Pos = at; h.Pos.y = GroundAt(world, at.x, at.z, at.y, at.y);
         h.Yaw = h.TravelYaw = h.YawWas = yaw;
         h.Speed = h.Fwd = h.Side = 0; h.Gear = 0; h.Spurred = 0; h.Burst = 0; h.Called = false; h.HasGoal = false;
-        if (RingWay* r = RingFor(kind)) { r->Refused = false; if (mRidden != kind) { r->Home = -1; r->Left = 0; } }
+        h.DriftTime = -1; h.AirTime = 0;
+        if (RingWay* r = RingFor(kind); r && mRidden != kind) { r->Home = -1; r->Left = 0; }
         if (mRidden == kind)
         {
             auto& p = world.MainPlayer;
@@ -1503,10 +1564,10 @@ namespace Doorways
         r.Home = r.From = std::clamp(which, 0, 1); r.Left = -1;
         h.Called = false;
         if (now)
-        {
+        {   // (out of any fall of its own: no landing heard at the stable)
             h.Pos = st.Wait; h.Pos.y = GroundAt(world, st.Wait.x, st.Wait.z, st.Wait.y, st.Wait.y);
             h.Yaw = h.TravelYaw = h.YawWas = st.Heading;
-            h.Speed = h.Fwd = h.Side = 0; h.HasGoal = false;
+            h.Speed = h.Fwd = h.Side = 0; h.HasGoal = false; h.DriftTime = -1; h.AirTime = 0;
         }
         else { h.Goal = st.Wait; h.GoalYaw = st.Heading; h.HasGoal = true; }
     }

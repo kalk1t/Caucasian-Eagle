@@ -14,7 +14,6 @@
 #include "DoorwaysRuntimeScene.h"
 #include "DoorwaysSettingsPaths.h"
 #include "DoorwaysWalkableSurfaceQuery.h"
-#include "AscentQuests.h"
 #include "GameConstants.h"
 #include "GameUi.h"
 #include "NyxaraHud.h"
@@ -66,6 +65,26 @@ namespace CaucasianEagle
             const auto ticks = [](const FILETIME& f) { return (static_cast<unsigned long long>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
             const double seconds = static_cast<double>(ticks(now) - ticks(made)) * 1e-7;
             std::ofstream(file, std::ios::app) << std::fixed << std::setprecision(3) << seconds << '\t' << what << '\n';
+        }
+        // The frame-rate test's record (CAUCASIAN_EAGLE_FRAME_TIMES=<file>; tools/fps-test.ps1, 2026-11-29): the clock at
+        // each frame of the load test's climb, kept in memory (a file written at each frame would slow the frames it
+        // measures), and as the test quits each frame's time, in milliseconds, written there one to a line
+        void FrameTimes(bool write)
+        {
+            static const std::string file = Env("CAUCASIAN_EAGLE_FRAME_TIMES");
+            static std::vector<long long> at;
+            if (file.empty()) return;
+            if (!write)
+            {
+                if (at.empty()) at.reserve(1 << 18);
+                LARGE_INTEGER now{}; QueryPerformanceCounter(&now); at.push_back(now.QuadPart);
+                return;
+            }
+            LARGE_INTEGER ticks{}; QueryPerformanceFrequency(&ticks);
+            std::ofstream out(file);
+            out << std::fixed << std::setprecision(4);
+            for (size_t i = 1; i < at.size(); ++i)
+                out << static_cast<double>(at[i] - at[i - 1]) * 1000.0 / static_cast<double>((std::max)(ticks.QuadPart, 1LL)) << '\n';
         }
     }
 
@@ -148,6 +167,9 @@ namespace CaucasianEagle
         if (!mMap.LoadModels(host.Render, error)) { error = "The Eagle's Ascent: " + error; return false; }
         LoadMark("prepare: the map's models");
         if (!mWayside.Load(host.Render, error)) { error = "The Eagle's Ascent's clay jars: " + error; return false; }
+        // her souls (0.5.5, NyxaraSouls): the owner's third of each element, SKY SERPENT, CINDER SWARM and MOON WISP
+        if (!mSoulsFx.Load(host.Render, error)) { error = "The Eagle's Ascent's souls: " + error; return false; }
+        for (int e = 0; e < Doorways::NyxaraSouls::Elements; ++e) mSoulsFx.Choose(e, SoulDesign);
         if (!mGrass.Initialize(host.Render, mMap, ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
         if (!mTrees.Initialize(host.Render, ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
         LoadMark("prepare: the jars, the grass, the trees");
@@ -217,8 +239,8 @@ namespace CaucasianEagle
         mShowTest = Env(DemoEnvironmentVariable) == "9";
         mMapTest = Env(DemoEnvironmentVariable) == "10";     // the detailed map by the pointer, unattended (MapTest)      // her window showing her, turned round, unattended (ShowTest)
         mPointerTest = Env(DemoEnvironmentVariable) == "7";   // her window and her menu by the pointer, unattended (PointerTest)
-        mLedger = Env(DemoEnvironmentVariable) == "8";        // the crystals between the nests, counted, unattended (Ledger)
-        mQuestTest = Env(DemoEnvironmentVariable) == "11";   // her quests: Tab, bought, counted, listed, a gear earned (QuestTest)
+        mLedger = Env(DemoEnvironmentVariable) == "8";        // the souls and the jars counted, unattended (Ledger)
+        mGather = Env(DemoEnvironmentVariable) == "11";      // her souls: laid, touched, out of a jar, a gear by them (GatherTest)
         mBossFilm = Env(DemoEnvironmentVariable) == "12";    // a boss filmed as it fights her (BossFilm)
         mCameraTest = Env(DemoEnvironmentVariable) == "13";  // the camera's pitch swept along the way (CameraTest)
         mSideWalk = Env(DemoEnvironmentVariable) == "14";    // she runs off the way to both sides along it (SideWalk)
@@ -237,14 +259,14 @@ namespace CaucasianEagle
         LoadSave();
         if (mTour)
         {   // the tour begins a new climb, its save beside its evidence (never a player's)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "tour.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
         }
         if (mWays)
         {   // (its own save beside its evidence)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "ways.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
@@ -253,7 +275,7 @@ namespace CaucasianEagle
         }
         if (mBossFilm)
         {   // (a new climb, its save beside its evidence: never a player's)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "boss.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mBossId = Env("CAUCASIAN_EAGLE_BOSS"); if (mBossId.empty()) mBossId = "boss-eagle";
@@ -272,7 +294,7 @@ namespace CaucasianEagle
         }
         if (mCameraTest)
         {   // (a new climb, its save beside its evidence; no creatures to come at her)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "camera.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (const std::string t = Env("CAUCASIAN_EAGLE_CAMERA_EVERY"); !t.empty()) mCamEvery = std::max(20.f, static_cast<float>(std::atof(t.c_str())));
@@ -286,7 +308,7 @@ namespace CaucasianEagle
         }
         if (mSideWalk)
         {   // (a new climb, its save beside its evidence; no creatures to come at her)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "side.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (const std::string t = Env("CAUCASIAN_EAGLE_SIDE_EVERY"); !t.empty()) mSideEvery = std::max(4.f, static_cast<float>(std::atof(t.c_str())));
@@ -303,7 +325,7 @@ namespace CaucasianEagle
         }
         if (mSoulTest)
         {   // (a new climb, its save beside its evidence; no creatures to come at her; Q pressed by the test)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "soul.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (const std::string t = Env("CAUCASIAN_EAGLE_SOUL_EVERY"); !t.empty()) mSoulEvery = std::max(20.f, static_cast<float>(std::atof(t.c_str())));
@@ -311,16 +333,18 @@ namespace CaucasianEagle
             GetNyxaraKit().SetAutoKeys(&mSoulKeys);
             mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
         }
-        if (mPointerTest || mLedger || mQuestTest)
+        if (mPointerTest || mLedger || mGather)
         {   // a new climb, its save beside its evidence (never a player's)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
-            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLedger ? "ledger.sav" : mQuestTest ? "quests.sav" : "pointer.sav"); mSaveTest = true; }
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLedger ? "ledger.sav" : mGather ? "gather.sav" : "pointer.sav"); mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
+            if (mGather) GetNyxaraKit().SetAutoKeys(&mGatherKeys);   // (her cuts at a jar)
         }
         if (const std::string gear = Env("CAUCASIAN_EAGLE_GEAR"); !gear.empty()) mSavedGrowth.Gear = std::atoi(gear.c_str());   // (a test's gear)
         mGrowth = mSavedGrowth; AscentGrowth::Clamp(mGrowth); mFormShown = AscentGrowth::Form(mGrowth);
         mWaysideOn = !mSmoke && !mClimb && !mTour;   // (the map's and the creatures' tests: no jars)
-        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mQuestTest && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest;   // (the quests' test counts its creatures itself: none to come at her while it stands still)
+        mSoulsOn = mWaysideOn;                       // (nor souls standing about)
+        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest;   // (the souls' test: none to come at her while it puts her about)
         if (mCreaturesOn)
         {
             if (!mCreatures.InitializeMountain(host.Render, error)) { error = "The Eagle's Ascent's creatures: " + error; return false; }
@@ -386,15 +410,15 @@ namespace CaucasianEagle
             mFlairBlue = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "blue";   // (to compare: before her first gear SKY WHEEL in her own blue, as it was for a day)
             mFlairThird = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "third";
         }
-        if (mNature || mShowTest || mQuestTest || mBossFilm || mFolkTest || mTowerTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
+        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
         if (mRideTest)
         {   // (a new climb, its save beside its evidence)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "ride.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mGrowth = mSavedGrowth;
         }
-        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mQuestTest || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest)
+        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest)
         {
             session.Unattended = true;
             std::ofstream(mLog) << "seconds\tevent\tstation\tx\ty\tz\tgrounded\tmissing_ground\tflight\n";
@@ -431,7 +455,7 @@ namespace CaucasianEagle
 
     float EaglesAscentGame::ScaleFrameTime(float realDeltaTime, bool inputAllowed)
     {
-        return mPaused || mView.Open || mChart.Open || mGrowthOpen || mQuestsOpen ? 0 : GetNyxaraKit().ScaleFrameTime(realDeltaTime, inputAllowed);
+        return mPaused || mView.Open || mChart.Open || mGrowthOpen ? 0 : GetNyxaraKit().ScaleFrameTime(realDeltaTime, inputAllowed);
     }
 
     // Unattended (CAUCASIAN_EAGLE_DEMO=1): she is put on every station and must stand on its ground at its height; at
@@ -610,6 +634,7 @@ namespace CaucasianEagle
         p.TraversalMode = DoorwaysPlayerTraversalMode::Ground;
         session.FreeFlightEnd = true; session.ImpulseX = session.ImpulseZ = 0;
         host.World.MainCamera.Yaw = yaw; host.World.MainCamera.Pitch = -.12f;
+        mSoulsFromSet = false;   // (she was put there: the souls on the line from where she was are not touched)
     }
 
     namespace
@@ -765,7 +790,7 @@ namespace CaucasianEagle
     EaglesAscentGame::Mouse EaglesAscentGame::ReadMouse(bool inputAllowed) const
     {
         Mouse m;
-        if (mPointerTest || mMapTest || mQuestTest) { m.X = mPtX; m.Y = mPtY; m.Down = mPtDown; m.Right = mPtRight; m.Wheel = mPtWheel; }
+        if (mPointerTest || mMapTest) { m.X = mPtX; m.Y = mPtY; m.Down = mPtDown; m.Right = mPtRight; m.Wheel = mPtWheel; }
         else if (inputAllowed && !GameSession().Unattended)
         {
             POINT point{};
@@ -819,7 +844,7 @@ namespace CaucasianEagle
         {
         case 0:
             if (first) { mPtX = cx; mPtY = cy; mPtDown = mPtRight = false; }
-            if (when(.3f)) { mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit); mView.Explored = true; }   // (as M does)
+            if (when(.3f)) { mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach()); mView.Explored = true; }   // (as M does)
             if (when(2.f))
             {
                 check(mView.Open && !mChart.Open, "m_opens_the_mountain_in_3d");
@@ -867,7 +892,7 @@ namespace CaucasianEagle
             if (when(2.f)) check(mChart.Scale() < mMapWas[2] * .5f, "map_wheel_out_to_the_whole");
             break;
         case 8:
-            if (when(.2f)) { mChart.Hide(); mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit); mView.Explored = true; }   // (Tab again)
+            if (when(.2f)) { mChart.Hide(); mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach()); mView.Explored = true; }   // (Tab again)
             if (when(1.5f)) check(mView.Open && !mChart.Open && session.FreeCursor, "tab_back_to_3d");
             break;
         case 9:
@@ -963,9 +988,9 @@ namespace CaucasianEagle
             break;
         case 1:   // where there is nothing of the window's (over her, between the panels): a click turns her, nothing more
             check(session.FreeCursor, "pointer_free_while_open");
-            mPtX = mHudW * .5f; mPtY = mHudH * .5f; mPtDown = false; mPtCrystals = AscentGrowth::AllCrystals(mGrowth); break;
+            mPtX = mHudW * .5f; mPtY = mHudH * .5f; mPtDown = false; mPtSouls = mGrowth.Souls * 100 + mGrowth.Gear * 10 + mGrowth.Potions; break;
         case 2: mPtDown = true; break;
-        case 3: check(mGrowthOpen && AscentGrowth::AllCrystals(mGrowth) == mPtCrystals, "click_on_nothing_does_nothing"); mPtDown = false; break;
+        case 3: check(mGrowthOpen && mGrowth.Souls * 100 + mGrowth.Gear * 10 + mGrowth.Potions == mPtSouls, "click_on_nothing_does_nothing"); mPtDown = false; break;
         case 4: row("picture"); mPtHold = 3; break;
         case 5: point(Pointer::CloseKey, 0, "close_key"); break;
         case 6: mPtDown = true; break;   // CLOSE clicked, the button held
@@ -978,8 +1003,8 @@ namespace CaucasianEagle
         case 13: check(!mPaused && !session.FreeCursor && mHoldBlade, "continue_clicked_menu_closed_swords_wait"); mPtDown = false; break;
         case 14: check(!mHoldBlade, "swords_free_once_let_go_2"); session.EscapePressed = true; break;
         case 15: point(Pointer::PauseRow, 1, "menu_row_1"); break;
-        case 16: check(mMenuRow == 1, "menu_row_1_chosen"); mPtCrystals = AscentGrowth::AllCrystals(mGrowth); mPtDown = true; break;   // Nyxara, clicked
-        case 17: check(mGrowthOpen && !mPaused && session.FreeCursor && AscentGrowth::AllCrystals(mGrowth) == mPtCrystals, "nyxara_taken_window_open_pointer_free"); mPtDown = false; break;
+        case 16: check(mMenuRow == 1, "menu_row_1_chosen"); mPtSouls = mGrowth.Souls * 100 + mGrowth.Gear * 10 + mGrowth.Potions; mPtDown = true; break;   // Nyxara, clicked
+        case 17: check(mGrowthOpen && !mPaused && session.FreeCursor && mGrowth.Souls * 100 + mGrowth.Gear * 10 + mGrowth.Potions == mPtSouls, "nyxara_taken_window_open_pointer_free"); mPtDown = false; break;
         case 18: session.EscapePressed = true; break;   // Esc closes it
         case 19:
             check(!mGrowthOpen && !session.FreeCursor, "esc_closed_window_pointer_caught");
@@ -991,226 +1016,342 @@ namespace CaucasianEagle
         }
     }
 
-    // The quests' test (CAUCASIAN_EAGLE_DEMO=11): see EaglesAscentGame.h.
-    void EaglesAscentGame::QuestTest(DoorwaysGameHost& host, float dt)
+    // The souls' test (CAUCASIAN_EAGLE_DEMO=11, 2026-11-29): see EaglesAscentGame.h.
+    void EaglesAscentGame::GatherTest(DoorwaysGameHost& host, float dt)
     {
-        auto& session = GameSession(); auto& world = host.World;
-        if (mClock < 4 || !world.RuntimeScene || !world.RuntimeScene->Loaded || mHudW <= 0 || mMap.Nests.size() < 8 || mMap.Trail.size() < 100 ||
-            (mCreaturesOn && !mAroundPlaced)) return;
-        if (mPtHold > 0) { mPtHold -= dt; return; }
-        if (mPtWait > 0) { --mPtWait; return; }
-        const auto table = std::filesystem::path(mLog).parent_path() / "quests.tsv";
+        auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer;
+        session.ScriptedMove = 0; session.ScriptedFast = false; session.ScriptedAlongFacing = true; session.ScriptedSteer = 0;
+        mGatherKeys = {};
+        if (mClock < 3 || !mStanding.Laid() || !mWayside.Laid() || !world.RuntimeScene || !world.RuntimeScene->Loaded) return;
+        host.Combat.RestorePlayerHealth(world, 10000);
+        mGatherClock += dt;
+        const auto table = std::filesystem::path(mLog).parent_path() / "gather.tsv";
         const auto row = [&](const std::string& line) { std::ofstream(table, std::ios::app) << line << '\n'; };
-        const auto check = [&](bool ok, const std::string& what) { row(what + (ok ? "\tok" : "\tFAIL")); if (!ok) ++mPtBad; };
-        const auto picture = [&](const std::string& name) { row("picture\t" + name); mPtHold = 2.5f; };   // (the runner's, with the HUD)
-        const auto stand = [&]()
-        {   // on the way a little up it, out of any nest, facing up it
-            size_t i = mMap.Trail.size() / 12;
-            while (i + 2 < mMap.Trail.size() && NestAt(mMap.Trail[i]) > 0) i += 5;
-            const XMFLOAT3 a = mMap.Trail[i], b = mMap.Trail[i + 1];
-            const float y = std::isnan(mMap.TreadTop(a.x, a.z, a.y)) ? a.y : mMap.TreadTop(a.x, a.z, a.y);
-            const float yaw = std::atan2(b.x - a.x, b.z - a.z);
-            Put(host, {a.x, y, a.z}, yaw);
-            world.MainCamera.Yaw = yaw; world.MainCamera.Pitch = .12f;
+        const auto fail = [&](const std::string& why) { row("FAIL\t" + why); ++mGatherBad; };
+        const auto num = [](float v) { char b[32]; std::snprintf(b, sizeof b, "%.2f", v); return std::string(b); };
+        const auto& places = mStanding.Places();
+        const auto& jars = mWayside.Jars();
+        const auto takenCount = [&]() { return static_cast<int>(places.size()) - mStanding.Left(); };
+        const auto gathered = [&]() { return mGrowth.Souls + SoulsPerElement * mGrowth.Gear; };   // (all she has gathered: her bar's and her gears')
+        const auto wholeSouls = [&]() { int n = 0; for (const auto& j : jars) if (!j.Broken) n += j.Souls; return n; };
+        const auto next = [&](int step) { mGatherStep = step; mGatherPick = 0; mGatherClock = 0; mGatherAt = -1; };
+        const auto first = [&](int where, int of)
+        {   // the first soul of that tower, ring or city not taken (of < 0: of any)
+            for (size_t i = 0; i < places.size(); ++i)
+                if (places[i].Where == where && (of < 0 || places[i].Of == of) && !places[i].Taken) return static_cast<int>(i);
+            return -1;
         };
-        const auto quest = [&](const char* id) { return AscentQuests::QuestIndex(id); };
-        const auto state = [&](const char* id) { const int q = quest(id); return q >= 0 ? mGrowth.QuestState[q] : -1; };
-        const auto counted = [&](const char* id) { const int q = quest(id); return q >= 0 ? mGrowth.QuestCount[q] : -1; };
-        const auto point = [&](int group, int index, const std::string& what) { check(Pointer::Centre(group, index, mPtX, mPtY), what + "_found"); };
-        const int wind = AscentGrowth::WindCrystal, fire = AscentGrowth::FireCrystal, ice = AscentGrowth::IceCrystal;
-        const auto listed = [&]() { return AscentQuests::Listed(mGrowth, mQuestLeaving).size(); };   // (the HUD's list: its rows)
-        constexpr int Frames = 4;
-        const int step = mPtStep++;
-        mPtWait = Frames;
-        switch (step)
+        // she is put 2.5 m from a soul (or nearer, where the ground is small) where she can walk to it: ground all the way, no
+        // step up or down of more than .25 m, nothing she would walk into (over her last step's ground and a step); facing
+        // it; a picture of it standing before her, with the HUD; she walks into it: taken, it reaches her, her bar fills by
+        // it. If it is not touched in 4 s, from the next such place (up to four). True once done with it, well or not.
+        const auto walkInto = [&](int index, const std::string& what) -> bool
+        {
+            const auto& pl = places[static_cast<size_t>(index)];
+            if (mGatherAt < 0)
+            {
+                if (mGatherTry == 0)
+                {
+                    mGatherStarts.clear();
+                    const float footY = pl.P.y - AscentSouls::Hover;
+                    for (const float away : {2.5f, 1.8f, 1.2f})
+                    {
+                        const int steps = static_cast<int>(away / .25f + .5f);
+                        for (int k = 0; k < 16 && mGatherStarts.size() < 4; ++k)
+                        {
+                            const float a = XM_2PI * static_cast<float>(k) / 16.f, ax = std::sin(a), az = std::cos(a);
+                            float lastY = footY; bool ok = true; XMFLOAT3 start{};
+                            for (int step = 1; step <= steps && ok; ++step)
+                            {
+                                const float d = .25f * static_cast<float>(step), x = pl.P.x + ax * d, z = pl.P.z + az * d;
+                                const auto hit = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, lastY - .25f, lastY + .25f);
+                                if (!hit.Hit || IsDoorwaysRuntimeSceneBlockedForPlayer(*world.RuntimeScene, {x, (std::max)(hit.GroundY, lastY) + .3f, z}, .3f, 1.3f)) ok = false;
+                                else { lastY = hit.GroundY; start = {x, hit.GroundY, z}; }
+                            }
+                            if (ok) mGatherStarts.push_back(start);
+                        }
+                        if (!mGatherStarts.empty()) break;
+                    }
+                    if (mGatherStarts.empty()) { fail(what + "_nowhere_to_walk_to_it_from\t" + pl.Id); return true; }
+                    mGatherHad = gathered(); mGatherTaken = takenCount();
+                }
+                const XMFLOAT3 start = mGatherStarts[static_cast<size_t>(mGatherTry)];
+                Put(host, start, std::atan2(pl.P.x - start.x, pl.P.z - start.z));
+                mGatherAt = 0; mGatherFrom = 0;
+                mGatherWhat = what + "\t" + pl.Id + "\tfrom_" + num(std::hypot(pl.P.x - start.x, pl.P.z - start.z)) + "m" + (mGatherTry > 0 ? "_try_" + std::to_string(mGatherTry + 1) : "");
+                return false;
+            }
+            mGatherAt += dt;
+            if (mGatherTry == 0 && mGatherAt > .9f && mGatherAt - dt <= .9f) row("picture\tgather_" + what + "_" + pl.Id);   // (it stands before her)
+            if (!pl.Taken)
+            {
+                if (mGatherAt < 3.f) return false;
+                if (mGatherAt > 7.f)
+                {
+                    if (mGatherTry + 1 < static_cast<int>(mGatherStarts.size())) { ++mGatherTry; mGatherAt = -1; return false; }   // (from another side)
+                    fail(what + "_not_touched\t" + pl.Id + "\t" + num(std::hypot(pl.P.x - p.Position.x, pl.P.z - p.Position.z)) + " m from it\tits_foot_over_hers_m\t" + num(pl.P.y - AscentSouls::Hover - p.Position.y));
+                    mGatherTry = 0;
+                    return true;
+                }
+                p.Yaw = std::atan2(pl.P.x - p.Position.x, pl.P.z - p.Position.z); world.MainCamera.Yaw = p.Yaw;
+                session.ScriptedMove = 'W';
+                mGatherFrom = mGatherAt;
+                return false;
+            }
+            if (mSoulsOnWay > 0 && mGatherAt < mGatherFrom + 5.f) return false;   // (on its way into her)
+            const int got = gathered() - mGatherHad, took = takenCount() - mGatherTaken;
+            row("touch\t" + mGatherWhat + "\ttaken_walking_s=" + num(mGatherFrom - 3.f) + "\treached_her_s=" + num(mGatherAt - mGatherFrom) + "\tsouls=" +
+                std::to_string(mGatherHad) + "->" + std::to_string(gathered()) + "\ttaken_here=" + std::to_string(took) + "\tfill=" + num(NyxaraHud().SoulFill));
+            if (mSoulsOnWay > 0) fail(what + "_never_reached_her\t" + pl.Id);
+            if (took < 1 || got != took) fail(what + "_counted_" + std::to_string(got) + "_of_" + std::to_string(took) + "\t" + pl.Id);
+            mGatherTry = 0;
+            return true;
+        };
+        switch (mGatherStep)
         {
         case 0:
-            std::ofstream(table) << "step\tresult\n";
-            check(mGrowth.Gear == 0 && AscentQuests::OpenSet(mGrowth) == 0, "a_new_climb_gear_0_first_set_open");
-            stand(); mPtWait = 90;
-            break;
-        case 1:   // a quest not taken counts nothing (the owner: only once taken)
-            CountQuests(AscentQuests::Beat, 5);
-            check(counted("wind.1") == 0 && state("wind.1") == AscentQuests::Offered, "not_taken_not_counted");
-            mGrowth.AscentCrystals[wind] = 40; mGrowth.AscentCrystals[fire] = 20;   // (8 + 12 + 18 for the three)
-            picture("hud_none_taken");
-            break;
-        case 2: mTestKey = VK_TAB; break;   // Tab, anywhere (Q until 0.5.4)
+        {   // what is laid: the souls standing about, where; those in the jars; the jars' groups and their potions
+            std::ofstream(table, std::ios::trunc) << "what\tvalues\n";
+            int where[3] = {}, inJars = 0, potions = 0, groups = 0;
+            for (const auto& pl : places) ++where[std::clamp(pl.Where, 0, 2)];
+            for (size_t i = 0; i < jars.size(); ++i)
+            {
+                inJars += jars[i].Souls; potions += jars[i].Potion ? 1 : 0;
+                if (i == 0 || jars[i].Id.substr(0, jars[i].Id.rfind('.')) != jars[i - 1].Id.substr(0, jars[i - 1].Id.rfind('.'))) ++groups;
+            }
+            row("laid\ttowers=" + std::to_string(where[0]) + "\trings=" + std::to_string(where[1]) + "\tcities=" + std::to_string(where[2]) + "\tasked=" +
+                std::to_string(mStanding.Asked) + "\tin_jars=" + std::to_string(inJars) + "\tjar_groups=" + std::to_string(groups) + "\tpotions=" + std::to_string(potions));
+            if (static_cast<int>(places.size()) != mStanding.Asked) fail("souls_standing_" + std::to_string(places.size()) + "_of_" + std::to_string(mStanding.Asked));
+            if (static_cast<int>(places.size()) + inJars != SoulsInAll) fail("souls_in_all_" + std::to_string(static_cast<int>(places.size()) + inJars));
+            if (groups != JarGroups || inJars != JarSouls || potions != JarPotions) fail("jars_not_as_asked");
+            if (gathered() != 0) fail("not_a_new_climb");
+            // three towers' (the first, one halfway, the last), each ring's and each city's
+            mGatherPicks.clear();
+            const int towers = static_cast<int>(mMap.TowerStairs.size());
+            for (const int t : {0, towers / 2, towers - 1}) mGatherPicks.push_back(first(AscentSouls::Tower, t));
+            for (int r = 0; r < 3; ++r) mGatherPicks.push_back(first(AscentSouls::Ring, r));
+            for (int c = 0; c < static_cast<int>(mMap.CliffCities.size()); ++c) mGatherPicks.push_back(first(AscentSouls::City, c));
+            if (std::count(mGatherPicks.begin(), mGatherPicks.end(), -1) > 0) fail("a_soul_to_walk_into_missing");
+            mGatherPicks.erase(std::remove(mGatherPicks.begin(), mGatherPicks.end(), -1), mGatherPicks.end());
+            next(1);
+            return;
+        }
+        case 1:
+        {   // she walks into each
+            if (mGatherPick >= static_cast<int>(mGatherPicks.size())) { next(2); return; }
+            static const char* const kinds[3] = {"tower", "ring", "city"};
+            const int index = mGatherPicks[static_cast<size_t>(mGatherPick)];
+            if (walkInto(index, kinds[std::clamp(places[static_cast<size_t>(index)].Where, 0, 2)])) { ++mGatherPick; mGatherAt = -1; }
+            return;
+        }
+        case 2:
+        {   // a jar with souls beside the way: she stands 1.5 m from it on the way's side, facing it, and cuts three times;
+            // its souls fly into her
+            if (mGatherAt < 0)
+            {
+                mGatherJar = -1;
+                for (size_t i = 0; i < jars.size() && mGatherJar < 0; ++i)
+                    if (!jars[i].Broken && jars[i].Souls > 0 && jars[i].Id[0] == 't') mGatherJar = static_cast<int>(i);
+                if (mGatherJar < 0) { fail("no_jar_with_souls_beside_the_way"); next(3); return; }
+                const auto& jar = jars[static_cast<size_t>(mGatherJar)];
+                XMFLOAT3 road = jar.P; float best = 1e30f;
+                for (const auto& q : mMap.Trail)
+                {
+                    const float d = (q.x - jar.P.x) * (q.x - jar.P.x) + (q.z - jar.P.z) * (q.z - jar.P.z);
+                    if (d < best && std::abs(q.y - jar.P.y) < 4) { best = d; road = q; }
+                }
+                float ax = road.x - jar.P.x, az = road.z - jar.P.z; const float l = (std::max)(.01f, std::sqrt(ax * ax + az * az)); ax /= l; az /= l;
+                Put(host, {jar.P.x + ax * 1.5f, jar.P.y, jar.P.z + az * 1.5f}, std::atan2(-ax, -az));
+                mGatherAt = 0; mGatherHad = gathered(); mGatherWhole = wholeSouls(); mGatherTaken = takenCount();
+                mGatherWhat = "jar\t" + jar.Id + "\tsouls_in_it=" + std::to_string(jar.Souls);
+                return;
+            }
+            mGatherAt += dt;
+            for (const float at : {1.6f, 2.3f, 3.0f}) if (mGatherAt > at && mGatherAt < at + .1f) mGatherKeys.Lmb = true;
+            if (mGatherAt > 2.f && mGatherAt - dt <= 2.f) row("picture\tgather_jar_souls");   // (its souls on their way into her)
+            if (mGatherAt < 4.4f || (mSoulsOnWay > 0 && mGatherAt < 9.f)) return;
+            const auto& jar = jars[static_cast<size_t>(mGatherJar)];
+            const int out = mGatherWhole - wholeSouls(), got = gathered() - mGatherHad, touched = takenCount() - mGatherTaken;
+            row(mGatherWhat + "\tbroken=" + std::to_string(jar.Broken ? 1 : 0) + "\tsouls_out_of_jars=" + std::to_string(out) + "\tsouls=" + std::to_string(mGatherHad) +
+                "->" + std::to_string(gathered()) + "\ttouched_meanwhile=" + std::to_string(touched) + "\tfill=" + num(NyxaraHud().SoulFill));
+            if (!jar.Broken) fail("jar_not_broken");
+            if (out < jar.Souls || got != out + touched) fail("jar_souls_counted_" + std::to_string(got) + "_of_" + std::to_string(out + touched));
+            if (mSoulsOnWay > 0) fail("jar_souls_never_reached_her");
+            next(3);
+            return;
+        }
         case 3:
-            check(mQuestsOpen && session.FreeCursor && mQuestRow == 0 && AscentQuests::Rows(0).size() == 3, "tab_opens_the_first_three");
-            picture("quests_offered");
-            break;
-        case 4: mTestKey = VK_RETURN; break;   // the first, with Enter
-        case 5:
-            check(state("wind.1") == AscentQuests::Taken && mGrowth.AscentCrystals[wind] == 32, "enter_took_wind_1_for_8");
-            point(Pointer::QuestTake, 1, "take_key_of_row_2");
-            break;
-        case 6: mPtDown = true; break;   // the second, with a click
-        case 7:
-            check(state("wind.2") == AscentQuests::Taken && mGrowth.AscentCrystals[wind] == 20 && mQuestRow == 1, "click_took_wind_2_for_12");
-            mPtDown = false;
-            break;
-        case 8: mTestKey = 'S'; break;
-        case 9: check(mQuestRow == 2, "s_chose_row_3"); mGrowth.AscentCrystals[wind] = 10; mTestKey = VK_RETURN; break;   // (too few for it)
-        case 10:
-            check(state("wind.3") == AscentQuests::Offered && mGrowth.AscentCrystals[wind] == 10, "too_few_crystals_not_taken");
-            mGrowth.AscentCrystals[wind] = 20; mTestKey = VK_RETURN;
-            break;
-        case 11: check(state("wind.3") == AscentQuests::Taken && mGrowth.AscentCrystals[wind] == 2, "enter_took_wind_3_for_18"); picture("quests_taken"); break;
-        case 12: point(Pointer::CloseKey, 0, "close_key"); break;
-        case 13: mPtDown = true; break;
-        case 14: check(!mQuestsOpen && mHoldBlade && !session.FreeCursor, "close_clicked"); mPtDown = false; break;
-        case 15:   // counted only once taken: four creatures, six jars, the fourth nest
-            CountQuests(AscentQuests::Beat, 3);
-            check(counted("wind.1") == 3 && state("wind.1") == AscentQuests::Taken, "three_beaten_counted");
-            check(listed() == 3, "three_taken_three_listed");
-            picture("hud_taken");
-            break;
-        case 16:
-            CountQuests(AscentQuests::Beat, 1); CountQuests(AscentQuests::Jars, 6);
-            check(state("wind.1") == AscentQuests::Done && state("wind.2") == AscentQuests::Done && counted("fire.1") == 0, "beat_4_and_jars_6_done");
-            ReachNest(mMap.Nests[2].Station);
-            check(state("wind.3") == AscentQuests::Taken && mGrowth.Gear == 0, "the_third_nest_is_not_the_fourth");
-            check(listed() == 3, "two_done_their_rows_still_going");   // (gold, a line through them, then out: the picture is of that)
-            picture("hud_two_done");
-            break;
-        case 17:   // 2.5 s on: the done ones are gone from the list, and done still (the market keeps them)
-            check(listed() == 1 && state("wind.1") == AscentQuests::Done && state("wind.2") == AscentQuests::Done, "done_rows_gone_from_the_list");
-            picture("hud_done_gone");
-            break;
-        case 18:
-            ReachNest(mMap.Nests[3].Station);
-            check(state("wind.3") == AscentQuests::Done, "reach_nest_4_done");
-            break;
-        case 19:   // all three done: THE HIGHLANDS at once, saved where she last saved (the shore, in this new climb)
-            check(mGrowth.Gear == 1 && AscentQuests::OpenSet(mGrowth) == 1, "three_done_gear_1_at_once");
-            check(mSavedGrowth.Gear == 1 && mSavedNest == 0, "saved_waking_at_her_last_nest");
-            mPtWait = 60;
-            break;
-        case 20: check(mFormShown == 1, "gear_moment_played"); picture("gear_1_earned"); break;
-        case 21: mGrowthOpen = true; mPtWait = 30; break;   // her window: her gears, how far her quests are
-        case 22: picture("window_gears"); break;
-        case 23: mGrowthOpen = false; mPtWait = 20; break;
-        case 24:
-        {   // read back
-            LoadSave();
-            const int w1 = quest("wind.1");
-            check(mSavedGrowth.Gear == 1 && w1 >= 0 && mSavedGrowth.QuestState[w1] == AscentQuests::Done && mSavedGrowth.AscentCrystals[fire] == 20, "reload_gear_and_quests");
-            mGrowth.AscentCrystals[fire] = 100;
-            mTestKey = VK_TAB;
-            break;
+        {   // one soul short of her bar full: the next she touches fills it; a moment full, she becomes THE HIGHLANDS, saved
+            if (mGatherPick == 0)
+            {
+                mGrowth.Souls = SoulsPerElement - 1 + mSoulsOnWay;
+                mGatherPicks.assign(1, first(AscentSouls::Tower, 1));
+                if (mGatherPicks[0] < 0) { fail("no_soul_to_fill_her_bar"); next(4); return; }
+                mGatherPick = 1; mGatherAt = -1;
+                return;
+            }
+            if (mGatherPick == 1) { if (walkInto(mGatherPicks[0], "fills_her_bar")) { mGatherPick = 2; mGatherClock = 0; } return; }
+            if (mGatherPick == 2)
+            {
+                if (mGrowth.Gear == 0 && mGatherClock < 3.f) return;   // (full a moment: SoulsBecomeAfter)
+                row("picture\tgather_she_becomes");   // (the HUD: SHE BECOMES THE HIGHLANDS)
+                mGatherPick = 3; mGatherClock = 0;
+                return;
+            }
+            if (mGatherClock < 2.5f) return;
+            const int gear = mGrowth.Gear, souls = mGrowth.Souls, shown = mSoulsShown;
+            const size_t taken = mStanding.TakenIds().size();
+            LoadSave();   // (what it wrote, read back)
+            const bool saved = mSavedGrowth.Gear == 1 && mSavedGrowth.Souls == souls && mSavedSouls.size() == taken;
+            row("becomes\tgear=" + std::to_string(gear) + "\tsouls=" + std::to_string(souls) + "\tsouls_standing_shown_as=" + std::to_string(shown) + "\tsaved_gear=" +
+                std::to_string(mSavedGrowth.Gear) + "\tsaved_souls=" + std::to_string(mSavedGrowth.Souls) + "\tsaved_taken=" + std::to_string(mSavedSouls.size()) + "_of_" +
+                std::to_string(taken));
+            if (gear != 1 || souls != 0) fail("not_the_highlands");
+            if (shown != 1) fail("souls_standing_not_of_fire");
+            if (!saved) fail("not_saved_as_she_became");
+            mGatherSaved = static_cast<int>(taken);
+            next(4);
+            return;
         }
-        case 25:
-            check(mQuestsOpen && AscentQuests::Rows(1).size() == 6 && mQuestRow == 0, "the_next_six_offered");
-            picture("quests_second_set");
-            mTestKey = 'W';   // (up from the first: round to the last, reach the seventh nest)
-            break;
-        case 26: check(mQuestRow == 5, "w_round_to_row_6"); mTestKey = VK_RETURN; break;
-        case 27: check(state("fire.6") == AscentQuests::Taken && mGrowth.AscentCrystals[fire] == 68, "fire_6_taken_for_32"); mTestKey = VK_TAB; break;
-        case 28:
-            ReachNest(mMap.Nests[7].Station);   // the eighth: above the seventh it asks
-            check(!mQuestsOpen && state("fire.6") == AscentQuests::Done, "a_nest_above_the_one_asked_counts");
-            mTestKey = VK_TAB;
-            break;
-        case 29: check(mQuestsOpen && mQuestRow == 0, "tab_again_on_the_first_offered"); mTestKey = VK_RETURN; break;
-        case 30: check(state("fire.1") == AscentQuests::Taken && mGrowth.AscentCrystals[fire] == 56, "fire_1_taken_for_12"); mTestKey = VK_TAB; break;
-        case 31:
-        {   // six bought: six rows (until 0.5.4 the list had five at the most). The owner, 2026-11-26: "i bought 6 or 9
-            // quests - it only showed 5". (The sixth is done already: for the picture it is on the way again.)
-            mGrowth.AscentCrystals[fire] = 500;
-            for (const int i : AscentQuests::Rows(1)) TakeQuest(i);
-            mGrowth.QuestState[quest("fire.6")] = AscentQuests::Taken;
-            check(listed() == 6, "six_taken_six_listed");
-            picture("hud_six_taken");
-            break;
-        }
-        case 32:   // nine bought (the third set, the second as if she had done it): nine rows
-            for (const int i : AscentQuests::Rows(1)) mGrowth.QuestState[i] = AscentQuests::Done;
-            mQuestLeaving = {};
-            mGrowth.Gear = 2; mGrowth.AscentCrystals[ice] = 500;
-            for (const int i : AscentQuests::Rows(2)) TakeQuest(i);
-            check(AscentQuests::OpenSet(mGrowth) == 2 && listed() == 9, "nine_taken_nine_listed");
-            picture("hud_nine_taken");
-            break;
-        case 33:   // one of the nine done (five creatures): its row says so and goes
-            CountQuests(AscentQuests::Beat, 5);
-            check(state("ice.1") == AscentQuests::Done && listed() == 9, "one_of_nine_done_its_row_going");
-            picture("hud_nine_one_done");
-            break;
-        case 34: check(listed() == 8 && state("ice.1") == AscentQuests::Done, "gone_from_the_list_of_nine"); mTestKey = VK_TAB; break;
-        case 35:   // the market keeps it, as done (and the nine rows and its keys fit the window)
-            check(mQuestsOpen && state("ice.1") == AscentQuests::Done && AscentQuests::Rows(2).size() == 9, "the_market_keeps_the_done_one");
-            picture("quests_nine_one_done");
-            break;
-        case 36: mTestKey = VK_TAB; break;
-        case 37:   // she falls: back to the save, the quests after it undone, her crystals as they were
-            check(!mQuestsOpen, "tab_closed_the_market");
+        case 4:
+        {   // a soul taken after her save is given back when she falls (RollBack): it waits where it was, her bar as saved
+            if (mGatherPick == 0)
+            {
+                mGatherPicks.assign(1, first(AscentSouls::City, -1));
+                if (mGatherPicks[0] < 0) { fail("no_soul_for_her_fall"); next(5); return; }
+                mGatherPick = 1; mGatherAt = -1;
+                return;
+            }
+            if (mGatherPick == 1) { if (walkInto(mGatherPicks[0], "after_her_save")) mGatherPick = 2; return; }
+            const auto& pl = places[static_cast<size_t>(mGatherPicks[0])];
+            const int before = mGrowth.Souls;
             RollBack();
-            check(state("fire.1") == AscentQuests::Offered && state("fire.6") == AscentQuests::Offered && mGrowth.AscentCrystals[fire] == 20 && mGrowth.Gear == 1 &&
-                  state("wind.3") == AscentQuests::Done, "rollback_undoes_the_quests_after_the_save");
-            row(mPtBad == 0 ? "QUESTS_PASS" : "QUESTS_FAIL\tbad=" + std::to_string(mPtBad));
-            Evidence(world, mPtBad == 0 ? "QUESTS_PASS" : "QUESTS_FAIL");
-            mQuestTest = false; PostQuitMessage(mPtBad == 0 ? 0 : 2);
-            break;
-        default: break;
+            row("fall\t" + pl.Id + "\tsouls=" + std::to_string(before) + "->" + std::to_string(mGrowth.Souls) + "\tgear=" + std::to_string(mGrowth.Gear) + "\tit_waits_again=" +
+                std::to_string(pl.Taken ? 0 : 1) + "\ttaken=" + std::to_string(mStanding.TakenIds().size()) + "_saved_" + std::to_string(mGatherSaved));
+            if (pl.Taken || mGrowth.Souls != mSavedGrowth.Souls || mGrowth.Gear != 1 || static_cast<int>(mStanding.TakenIds().size()) != mGatherSaved)
+                fail("her_fall_not_as_saved");
+            next(5);
+            return;
+        }
+        case 5:
+        {   // her window (I): her gears by her souls, and her souls' bars
+            if (mGatherClock < dt * 1.5f) { mGrowthOpen = true; Sound::PlayUi("ui/open", .6f); }
+            if (mGatherClock > 1.2f && mGatherClock - dt <= 1.2f) row("picture\tgather_her_window");
+            if (mGatherClock < 3.5f) return;
+            mGrowthOpen = false; session.FreeCursor = false;
+            next(6);
+            return;
+        }
+        default:
+            row(mGatherBad == 0 ? "GATHER_PASS" : "GATHER_FAIL\tbad=" + std::to_string(mGatherBad));
+            Evidence(world, mGatherBad == 0 ? "GATHER_PASS" : "GATHER_FAIL");
+            session.ScriptedAlongFacing = false;
+            mGather = false; PostQuitMessage(mGatherBad == 0 ? 0 : 2);
+            return;
         }
     }
 
-    // The crystals' ledger (CAUCASIAN_EAGLE_DEMO=8): see EaglesAscentGame.h.
+    // The souls' ledger (CAUCASIAN_EAGLE_DEMO=8): see EaglesAscentGame.h.
     void EaglesAscentGame::Ledger(DoorwaysGameHost& host)
     {
         auto& world = host.World;
-        if (!mWayside.Laid() || (mCreaturesOn && !mAroundPlaced)) return;
+        if (!mWayside.Laid() || !mStanding.Laid() || (mCreaturesOn && !mAroundPlaced) || !world.RuntimeScene) return;
         const auto table = std::filesystem::path(mLog).parent_path() / "ledger.tsv";
         std::ofstream out(table, std::ios::trunc);
         int bad = 0;
         const auto fail = [&](const std::string& why) { out << "FAIL\t" << why << '\n'; ++bad; };
         const int nests = static_cast<int>(mMap.Nests.size());
-        if (mMap.Levels.size() != static_cast<size_t>(nests) || nests < AscentMaxLevel) fail("jar_budgets_" + std::to_string(mMap.Levels.size()) + "_nests_" + std::to_string(nests));
-        std::vector<int> wayCreatures(nests + 2, 0), bosses(nests + 2, 0), caves(nests + 2, 0), around(nests + 2, 0), wayJars(nests + 2, 0), sideJars(nests + 2, 0), groups(nests + 2, 0);
-        int placed = 0, aroundGroups = 0;
-        for (int g = 0; g < static_cast<int>(mMap.Placements.size()); ++g)
+        if (nests < AscentNests) fail("nests_" + std::to_string(nests));
+        if (mMap.Rings().size() < 3) fail("rings_" + std::to_string(mMap.Rings().size()));
+        // the souls standing about: so many on every tower, ring and city, each where she can stand under it, a tower's on
+        // its top; none nearer another than the towers' least
+        const auto& places = mStanding.Places();
+        std::vector<int> towers(mMap.TowerStairs.size(), 0), cities(mMap.CliffCities.size(), 0);
+        int rings[3] = {}, floating = 0, cramped = 0, offTop = 0;
+        float closest = 1e9f; std::string closestId;
+        for (size_t i = 0; i < places.size(); ++i)
         {
-            const auto& pl = mMap.Placements[static_cast<size_t>(g)];
-            int crystals = 0;
-            for (const auto& kind : pl.Kinds) crystals += Journey::KindCrystals(Journey::KindByName(kind));
-            const int k = std::clamp(GroupStretch(g), 1, nests + 1);   // (the stretch whose kind its creatures leave)
-            if (pl.Boss) bosses[k] += crystals;
-            else if (pl.Cave >= 0) caves[k] += crystals;
-            else if (pl.Around) { around[k] += crystals; ++groups[k]; ++aroundGroups; if (!pl.Spur.empty()) ++placed; }
-            else wayCreatures[k] += crystals;
+            const auto& pl = places[i];
+            const float foot = pl.P.y - AscentSouls::Hover;
+            if (pl.Where == AscentSouls::Tower && pl.Of >= 0 && pl.Of < static_cast<int>(towers.size()))
+            {
+                ++towers[static_cast<size_t>(pl.Of)];
+                if (std::abs(foot - mMap.TowerStairs[static_cast<size_t>(pl.Of)].TopAt.y) > .7f) { ++offTop; fail("off_its_towers_top_" + pl.Id); }
+            }
+            else if (pl.Where == AscentSouls::Ring && pl.Of >= 0 && pl.Of < 3) ++rings[pl.Of];
+            else if (pl.Where == AscentSouls::City && pl.Of >= 0 && pl.Of < static_cast<int>(cities.size())) ++cities[static_cast<size_t>(pl.Of)];
+            const auto hit = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, pl.P.x, pl.P.z, foot - .3f, foot + .3f);
+            if (!hit.Hit || std::abs(hit.GroundY - foot) > .05f) { ++floating; fail("no_ground_under_" + pl.Id); }
+            else if (IsDoorwaysRuntimeSceneBlockedForPlayer(*world.RuntimeScene, {pl.P.x, foot + .05f, pl.P.z}, .35f, 1.6f)) { ++cramped; fail("no_room_for_her_at_" + pl.Id); }
+            for (size_t k = i + 1; k < places.size(); ++k)
+            {
+                const auto& q = places[k];
+                const float d = std::sqrt((q.P.x - pl.P.x) * (q.P.x - pl.P.x) + (q.P.y - pl.P.y) * (q.P.y - pl.P.y) + (q.P.z - pl.P.z) * (q.P.z - pl.P.z));
+                if (d < closest) { closest = d; closestId = pl.Id + "_" + q.Id; }
+            }
         }
+        out << "where\tof\tsouls\twanted\n";
+        for (size_t k = 0; k < towers.size(); ++k)
+        {
+            out << "tower\t" << k << '\t' << towers[k] << '\t' << TowerSouls << '\n';
+            if (towers[k] != TowerSouls) fail("tower_" + std::to_string(k) + "_has_" + std::to_string(towers[k]));
+        }
+        for (int r = 0; r < 3; ++r)
+        {
+            out << "ring\t" << r << '\t' << rings[r] << '\t' << RingSouls[r] << '\n';
+            if (rings[r] != RingSouls[r]) fail("ring_" + std::to_string(r) + "_has_" + std::to_string(rings[r]));
+        }
+        for (size_t c = 0; c < cities.size(); ++c)
+        {
+            out << "city\t" << c << '\t' << cities[c] << '\t' << CitySouls << '\n';
+            if (cities[c] != CitySouls) fail("city_" + std::to_string(c) + "_has_" + std::to_string(cities[c]));
+        }
+        for (const auto& line : mStanding.Report) out << "laid\t" << line << '\n';
+        {
+            char line[256];
+            std::snprintf(line, sizeof line, "standing\tclosest_two_m\t%.2f\t%s\tno_ground\t%d\tno_room\t%d\toff_a_top\t%d", closest, closestId.c_str(), floating, cramped, offTop);
+            out << line << '\n';
+        }
+        if (closest < .44f) fail("two_souls_" + std::to_string(closest) + "m_apart_" + closestId);   // (.9 m where a top is big enough; on the fire towers' small tops down to .45)
+        // the jars: their groups, the souls in them (one jar of a group in every 5 to 7 groups, 1 to 3 in it), their potions
+        int jarSouls = 0, potions = 0, groups = 0, soulGroups = 0, firstGroup = -1, lastGroup = -1, apartLeast = 1 << 20, apartMost = 0, most = 0, inGroup = 0;
+        int byCount[4] = {};
+        std::string group;
+        const auto closeGroup = [&]()
+        {
+            if (inGroup <= 0) return;
+            if (inGroup > 1) fail("souls_in_two_jars_of_group_" + group);
+            const int g = groups - 1;
+            if (firstGroup < 0) firstGroup = g;
+            else { apartLeast = (std::min)(apartLeast, g - lastGroup); apartMost = (std::max)(apartMost, g - lastGroup); }
+            lastGroup = g; ++soulGroups;
+        };
         for (const auto& j : mWayside.Jars())
         {
-            const int k = std::clamp(j.Stretch, 1, nests + 1);
-            (j.Way ? wayJars : sideJars)[k] += j.Crystals;
+            const std::string g = j.Id.substr(0, j.Id.rfind('.'));
+            if (g != group) { closeGroup(); group = g; ++groups; inGroup = 0; }
+            jarSouls += j.Souls; potions += j.Potion ? 1 : 0; most = (std::max)(most, j.Souls);
+            if (j.Souls > 0) { ++inGroup; ++byCount[std::clamp(j.Souls, 0, 3)]; }
+            if (j.Souls > 0 && j.Potion) fail("souls_and_a_potion_in_" + j.Id);
         }
-        // (0.5.3: no prices of levels now; what lies in each stretch, its kind's, is what her quests will cost)
-        out << "stretch\tto_nest\tkind\tway_creatures\tbosses\tway_jars\tway\tcave_creatures\taround_creatures\taround_groups\tside_jars\tside\ttotal\tway_part\n";
-        int kinds[AscentGrowth::CrystalKinds] = {};
-        for (int k = 1; k <= nests + 1; ++k)
-        {
-            const int way = wayCreatures[k] + bosses[k] + wayJars[k], side = caves[k] + around[k] + sideJars[k], total = way + side;
-            const float part = total > 0 ? static_cast<float>(way) / static_cast<float>(total) : 0.f;
-            const int kind = AscentGrowth::CrystalKindOf(k);
-            kinds[kind] += total;
-            out << k << '\t' << (k <= nests ? std::to_string(k) : std::string("summit")) << '\t' << AscentGrowth::CrystalId(kind) << '\t' << wayCreatures[k] << '\t'
-                << bosses[k] << '\t' << wayJars[k] << '\t' << way << '\t' << caves[k] << '\t' << around[k] << '\t' << groups[k] << '\t' << sideJars[k] << '\t' << side << '\t'
-                << total << '\t' << std::fixed << std::setprecision(3) << part << '\n';
-            if (k > nests) continue;   // (past the last nest: the summit, its boss and none in jars)
-            if (part < .60f || part > .70f) fail("stretch_" + std::to_string(k) + "_way_part_" + std::to_string(part));
-            const auto& budget = mMap.Levels[static_cast<size_t>(k - 1)];
-            if (wayJars[k] != budget.WayJars) fail("stretch_" + std::to_string(k) + "_way_jars_" + std::to_string(wayJars[k]) + "_not_" + std::to_string(budget.WayJars));
-            if (sideJars[k] != budget.SideJars) fail("stretch_" + std::to_string(k) + "_side_jars_" + std::to_string(sideJars[k]) + "_not_" + std::to_string(budget.SideJars));
-        }
-        out << "kinds\twind\t" << kinds[0] << "\tfire\t" << kinds[1] << "\tice\t" << kinds[2] << '\n';
-        for (int kind = 0; kind < AscentGrowth::CrystalKinds; ++kind)
-            if (kinds[kind] <= 0) fail(std::string("no_crystals_of_kind_") + std::to_string(kind));
-        if (AscentGrowth::CrystalKindOf(CrystalNests[0]) != AscentGrowth::WindCrystal || AscentGrowth::CrystalKindOf(CrystalNests[0] + 1) != AscentGrowth::FireCrystal ||
-            AscentGrowth::CrystalKindOf(CrystalNests[1]) != AscentGrowth::FireCrystal || AscentGrowth::CrystalKindOf(CrystalNests[1] + 1) != AscentGrowth::IceCrystal)
-            fail("kinds_not_changing_at_nests_3_and_6");
-        if (wayJars[nests + 1] + sideJars[nests + 1] != 0) fail("jar_crystals_past_the_last_nest_" + std::to_string(wayJars[nests + 1] + sideJars[nests + 1]));
-        if (mWayside.Unplaced != 0) fail("jar_crystals_with_no_jar_" + std::to_string(mWayside.Unplaced));
+        closeGroup();
+        out << "jars\t" << mWayside.Jars().size() << "\tgroups\t" << groups << "\tof_laid\t" << mWayside.GroupsLaid << "\tgroups_with_souls\t" << soulGroups << "\tfirst\t"
+            << firstGroup << "\tapart\t" << apartLeast << "-" << apartMost << "\tsouls\t" << jarSouls << "\tjars_of_1_2_3\t" << byCount[1] << "/" << byCount[2] << "/"
+            << byCount[3] << "\tpotions\t" << potions << '\n';
+        if (groups != JarGroups) fail("jar_groups_" + std::to_string(groups));
+        if (jarSouls != JarSouls || mWayside.SoulsUnplaced != 0) fail("jar_souls_" + std::to_string(jarSouls));
+        if (potions != JarPotions || mWayside.PotionsUnplaced != 0) fail("potions_" + std::to_string(potions));
+        if (soulGroups == 0 || firstGroup > 5 || apartLeast < 5 || apartMost > 7) fail("groups_with_souls_not_every_5_to_7");
+        if (most > 3) fail("a_jar_with_" + std::to_string(most) + "_souls");
+        const int standing = static_cast<int>(places.size());
+        out << "souls\tstanding\t" << standing << "\tasked\t" << mStanding.Asked << "\tin_jars\t" << jarSouls << "\tall\t" << standing + jarSouls << "\twanted\t" << SoulsInAll
+            << "\tfor_her_three\t" << 3 * SoulsPerElement << '\n';
+        if (standing != mStanding.Asked) fail("souls_not_placed_" + std::to_string(mStanding.Asked - standing));
+        if (standing + jarSouls != SoulsInAll) fail("souls_in_all_" + std::to_string(standing + jarSouls));
+        // the groups around the way (0.5.2): every one placed
+        int placed = 0, aroundGroups = 0;
+        for (const auto& pl : mMap.Placements)
+            if (!pl.Boss && pl.Cave < 0 && pl.Around) { ++aroundGroups; if (!pl.Spur.empty()) ++placed; }
         out << "around_groups\t" << aroundGroups << "\tplaced\t" << placed << '\n';
         if (placed != aroundGroups) fail("around_not_placed_" + std::to_string(aroundGroups - placed));
         // and every group around the way: where it stands, how far off the way, how high over it; the gaps between them
@@ -1270,6 +1411,22 @@ namespace CaucasianEagle
         if (least < 26.f - .5f) fail("around_" + leastId + "_" + std::to_string(static_cast<int>(least)) + "m_from_another_group");
         if (start < 26.f - .5f) fail("around_" + startId + "_" + std::to_string(static_cast<int>(start)) + "m_from_a_group_further_up_where_its_line_leaves_the_way");
         if (margin < 8.f - .5f) fail("around_" + marginId + "_not_the_nearest_from_the_way");
+        // each cave's group in its own cave: the creatures file numbers the caves as the map's cave records come, and
+        // 0.5.4's map had them in another order without the file written again (art/map/ascent_creatures.py): every
+        // cave's group had another cave's line, and none woke as she came (the creatures' tour, 2026-11-29). Its place is
+        // a point of its cave's line as written; tools/map-to-game.ps1 writes the file anew with each map since.
+        int caveGroups = 0, offCaves = 0; float worstOff = 0; std::string worstId;
+        for (const auto& pl : mMap.Placements)
+        {
+            if (pl.Cave < 0) continue;
+            ++caveGroups;
+            float fromLine = 1e30f;
+            if (pl.Cave < static_cast<int>(mMap.Caves().size()))
+                for (const auto& c : mMap.Caves()[static_cast<size_t>(pl.Cave)].Line) fromLine = (std::min)(fromLine, apart({c.X, c.Y, c.Z}, pl.P));
+            if (fromLine > 3.f) { ++offCaves; fail("cave_group_" + pl.Id + "_" + std::to_string(static_cast<int>((std::min)(fromLine, 1e6f))) + "m_off_its_cave"); }
+            if (fromLine > worstOff) { worstOff = fromLine; worstId = pl.Id; }
+        }
+        out << "cave_groups\t" << caveGroups << "\toff_their_caves\t" << offCaves << "\tfarthest_m\t" << static_cast<int>((std::min)(worstOff, 1e6f)) << '\t' << worstId << '\n';
         out << (bad == 0 ? "LEDGER_PASS" : "LEDGER_FAIL\tbad=" + std::to_string(bad)) << '\n';
         out.close();
         Evidence(world, bad == 0 ? "LEDGER_PASS" : "LEDGER_FAIL");
@@ -1293,20 +1450,22 @@ namespace CaucasianEagle
             for (size_t i = j; i < jars.size() && group(i) == g; ++i) n += jars[i].Broken ? 1 : 0;
             return n;
         };
+        const auto whole = [&](bool souls) { int n = 0; for (const auto& jar : jars) if (!jar.Broken) n += souls ? jar.Souls : jar.Potion ? 1 : 0; return n; };
         if (mWaysPhase == 0)
         {
-            int roads[3] = {}, potions = 0, crystals = 0, groups = 0;
+            int roads[3] = {}, potions = 0, souls = 0, groups = 0;
             for (size_t i = 0; i < jars.size(); ++i)
             {
                 roads[jars[i].Id[0] == 't' ? 0 : jars[i].Id[0] == 'c' ? 1 : 2]++;
-                potions += jars[i].Potion ? 1 : 0; crystals += jars[i].Crystals;
+                potions += jars[i].Potion ? 1 : 0; souls += jars[i].Souls;
                 if (i == 0 || group(i) != group(i - 1)) ++groups;
             }
             std::ofstream(table, std::ios::trunc) << "what\tvalues\n";
-            row("laid\tjars=" + std::to_string(jars.size()) + "\tgroups=" + std::to_string(groups) + "\tway=" + std::to_string(roads[0]) + "\tcaves=" +
-                std::to_string(roads[1]) + "\trings=" + std::to_string(roads[2]) + "\tcrystals_in_them=" + std::to_string(crystals) + "\tpotions_in_them=" +
-                std::to_string(potions));
+            row("laid\tjars=" + std::to_string(jars.size()) + "\tgroups=" + std::to_string(groups) + "\tof_laid=" + std::to_string(mWayside.GroupsLaid) + "\tway=" +
+                std::to_string(roads[0]) + "\tcaves=" + std::to_string(roads[1]) + "\trings=" + std::to_string(roads[2]) + "\tsouls_in_them=" + std::to_string(souls) +
+                "\tpotions_in_them=" + std::to_string(potions));
             if (jars.size() < 100) { ++mWaysBad; row("FEW_JARS"); }
+            if (groups != JarGroups || souls != JarSouls || potions != JarPotions) { ++mWaysBad; row("JARS_NOT_AS_ASKED"); }
             // eight groups of the way, from the shore to the top, and two in caves
             std::vector<size_t> starts, caves;
             for (size_t i = 0; i < jars.size(); ++i)
@@ -1334,7 +1493,8 @@ namespace CaucasianEagle
                 mWaysFrom = std::hypot(at.x - jar.x, at.z - jar.z);
                 Put(host, at, std::atan2(-ax, -az));
                 world.MainCamera.Yaw = std::atan2(-ax, -az);
-                std::copy(std::begin(mGrowth.AscentCrystals), std::end(mGrowth.AscentCrystals), std::begin(mWaysHad));
+                mWaysHad = mGrowth.Souls; mWaysPotions = mGrowth.Potions;
+                mWaysWhole[0] = whole(true); mWaysWhole[1] = whole(false); mWaysWhole[2] = mStanding.Laid() ? mStanding.Left() : 0;
             }
             if (mWaysClock > 1.4f && mWaysClock - dt <= 1.4f) mTourShot = L"jars_" + std::to_wstring(mWaysPick) + L"_whole";
             if (mWaysDash) mWaysKeys.K1 = mWaysClock > 1.6f && mWaysClock < 1.7f;   // (F once)
@@ -1344,17 +1504,14 @@ namespace CaucasianEagle
             {
                 const int broken = brokenIn(j);
                 const auto& her = world.MainPlayer.Position;
-                // what it gave: only crystals of its stretch's kind (a potion she has no room for: of where she is, the same)
-                const int kind = AscentGrowth::CrystalKindOf(jars[j].Stretch);
-                int others = 0, gained = 0;
-                for (int k = 0; k < AscentGrowth::CrystalKinds; ++k)
-                {
-                    const int d = mGrowth.AscentCrystals[k] - mWaysHad[k];
-                    (k == kind ? gained : others) += d; mWaysKinds[k] += d;
-                }
-                std::ostringstream line; line << std::fixed << std::setprecision(2) << "cut\t" << group(j) << "\tbroken=" << broken << "\tstretch=" << jars[j].Stretch
-                                              << "\tkind=" << AscentGrowth::CrystalId(kind)
-                                              << "\tgained=" << gained << "\tcrystals=" << mGrowth.AscentCrystals[0] << "/" << mGrowth.AscentCrystals[1] << "/" << mGrowth.AscentCrystals[2]
+                // what it gave: the souls of the jars she broke (and of any soul standing about she touched meanwhile), counted
+                // as they set out to her; their potions as far as she has room for them (more is spilt)
+                const int soulsOut = mWaysWhole[0] - whole(true), potionsOut = mWaysWhole[1] - whole(false);
+                const int touched = mStanding.Laid() ? mWaysWhole[2] - mStanding.Left() : 0;
+                const int gained = mGrowth.Souls - mWaysHad, kept = mGrowth.Potions - mWaysPotions, room = MaxPotions - mWaysPotions;
+                const int counted = mGrowth.Gear >= 3 ? 0 : soulsOut + touched;
+                std::ostringstream line; line << std::fixed << std::setprecision(2) << "cut\t" << group(j) << "\tbroken=" << broken << "\tsouls_out=" << soulsOut
+                                              << "\ttouched=" << touched << "\tgained=" << gained << "\tsouls=" << mGrowth.Souls << "\tpotions_out=" << potionsOut
                                               << "\tpotions=" << mGrowth.Potions << "\ther_dy=" << her.y - jar.y << "\tjar=" << jar.x << "," << jar.y << "," << jar.z;
                 if (mWaysDash) line << "\tby_her_slide_from=" << mWaysFrom << "\tshe_went=" << std::hypot(her.x - jar.x, her.z - jar.z);
                 if (mWaysDash && jars[j].Id[0] == 'c')
@@ -1364,14 +1521,15 @@ namespace CaucasianEagle
                     if (!in) { ++mWaysBad; line << "\tOUT_OF_THE_CAVE"; }
                 }
                 if (broken == 0) { ++mWaysBad; line << "\tNONE_BROKEN"; }
-                if (others != 0) { ++mWaysBad; line << "\tOTHER_KIND_" << others; }
+                if (gained != counted) { ++mWaysBad; line << "\tSOULS_NOT_COUNTED"; }
+                if (kept != (std::min)(potionsOut, room)) { ++mWaysBad; line << "\tPOTIONS_NOT_KEPT"; }
                 row(line.str());
                 ++mWaysPick; mWaysClock = 0;
             }
             return;
         }
         if (mWaysPhase == 2)
-        {   // saved at the first nest; then more jars broken; then she falls (RollBack): all as saved
+        {   // saved at the first nest; then more jars broken (and a jar with souls); then she falls (RollBack): all as saved
             const int nest = mMap.Nests.empty() ? 0 : mMap.Nests.front().Station;
             SaveHere(nest);
             const Growth::State saved = mGrowth;
@@ -1379,38 +1537,35 @@ namespace CaucasianEagle
             int more = 0;
             for (const auto& jar : jars)
                 if (!jar.Broken && more < 12) { Collect(mWayside.Strike(jar.P, 0, .2f, 359.f)); ++more; }
-            for (int kind = 0; kind < AscentGrowth::CrystalKinds; ++kind)
-            {   // and a jar of each kind's stretches that holds crystals, broken where it stands: its crystals of that kind only
+            {   // a jar with souls, broken where it stands: they are hers as they set out
                 const Wayside::Jar* pick = nullptr;
                 for (const auto& jar : jars)
-                    if (!jar.Broken && jar.Crystals > 0 && AscentGrowth::CrystalKindOf(jar.Stretch) == kind) { pick = &jar; break; }
-                if (!pick) { ++mWaysBad; row(std::string("kind_jar\t") + AscentGrowth::CrystalId(kind) + "\tNO_JAR"); continue; }
-                int had[AscentGrowth::CrystalKinds]; std::copy(std::begin(mGrowth.AscentCrystals), std::end(mGrowth.AscentCrystals), had);
-                const int held = pick->Crystals, stretch = pick->Stretch; const std::string id = pick->Id;
-                const auto gain = mWayside.Strike(pick->P, 0, .2f, 359.f);
-                const int potions = mGrowth.Potions;
-                Collect(gain);
-                int mine = 0, others = 0;
-                for (int k = 0; k < AscentGrowth::CrystalKinds; ++k) (k == kind ? mine : others) += mGrowth.AscentCrystals[k] - had[k];
-                const bool ok = mine >= held && (others == 0 || potions + gain.Potions > MaxPotions);   // (others: only a potion she had no room for)
-                row(std::string("kind_jar\t") + AscentGrowth::CrystalId(kind) + "\t" + id + "\tstretch=" + std::to_string(stretch) + "\theld=" + std::to_string(held) +
-                    "\tgained=" + std::to_string(mine) + "\tother_kinds=" + std::to_string(others) + (ok ? "" : "\tKIND_FAIL"));
-                if (!ok) ++mWaysBad;
+                    if (!jar.Broken && jar.Souls > 0) { pick = &jar; break; }
+                if (!pick) { ++mWaysBad; row("soul_jar\tNO_JAR"); }
+                else
+                {
+                    const int had = mGrowth.Souls, held = pick->Souls; const std::string id = pick->Id;
+                    const auto gain = mWayside.Strike(pick->P, 0, .2f, 359.f);
+                    Collect(gain);
+                    const bool ok = gain.Souls >= held && mGrowth.Souls - had == (mGrowth.Gear >= 3 ? 0 : gain.Souls);
+                    row("soul_jar\t" + id + "\theld=" + std::to_string(held) + "\tgained=" + std::to_string(mGrowth.Souls - had) + "\ton_their_way=" + std::to_string(mSoulsOnWay) +
+                        (ok ? "" : "\tSOULS_FAIL"));
+                    if (!ok) ++mWaysBad;
+                }
             }
-            const int gained = AscentGrowth::AllCrystals(mGrowth) - AscentGrowth::AllCrystals(saved); const size_t brokenThen = mWayside.BrokenIds().size();
+            const int gained = mGrowth.Souls - saved.Souls; const size_t brokenThen = mWayside.BrokenIds().size();
             RollBack();
-            const bool back = std::equal(std::begin(mGrowth.AscentCrystals), std::end(mGrowth.AscentCrystals), std::begin(saved.AscentCrystals)) &&
-                              mGrowth.Potions == saved.Potions && mWayside.BrokenIds().size() == brokenSaved;
-            row("kinds_gained\twind=" + std::to_string(mWaysKinds[0]) + "\tfire=" + std::to_string(mWaysKinds[1]) + "\tice=" + std::to_string(mWaysKinds[2]));
-            row("rollback\tsaved_crystals=" + std::to_string(AscentGrowth::AllCrystals(saved)) + "\tgained_after=" + std::to_string(gained) + "\tbroken_saved=" + std::to_string(brokenSaved) +
-                "\tbroken_then=" + std::to_string(brokenThen) + "\tcrystals_now=" + std::to_string(AscentGrowth::AllCrystals(mGrowth)) +
-                "\tbroken_now=" + std::to_string(mWayside.BrokenIds().size()) + (back && gained > 0 && brokenThen > brokenSaved ? "" : "\tROLLBACK_FAIL"));
+            const bool back = mGrowth.Souls == saved.Souls && mGrowth.Potions == saved.Potions && mGrowth.Gear == saved.Gear && mSoulsOnWay == 0 &&
+                              mWayside.BrokenIds().size() == brokenSaved;
+            row("rollback\tsaved_souls=" + std::to_string(saved.Souls) + "\tgained_after=" + std::to_string(gained) + "\tbroken_saved=" + std::to_string(brokenSaved) +
+                "\tbroken_then=" + std::to_string(brokenThen) + "\tsouls_now=" + std::to_string(mGrowth.Souls) + "\tbroken_now=" + std::to_string(mWayside.BrokenIds().size()) +
+                (back && gained > 0 && brokenThen > brokenSaved ? "" : "\tROLLBACK_FAIL"));
             if (!(back && gained > 0 && brokenThen > brokenSaved)) ++mWaysBad;
             LoadSave();
-            const bool read = mSavedNest == nest && std::equal(std::begin(mSavedGrowth.AscentCrystals), std::end(mSavedGrowth.AscentCrystals), std::begin(saved.AscentCrystals)) &&
-                              mSavedGrowth.Gear == saved.Gear && mSavedJars.size() == brokenSaved;
-            row("reload\tnest=" + std::to_string(mSavedNest) + "\tcrystals=" + std::to_string(mSavedGrowth.AscentCrystals[0]) + "/" +
-                std::to_string(mSavedGrowth.AscentCrystals[1]) + "/" + std::to_string(mSavedGrowth.AscentCrystals[2]) + "\tjars=" + std::to_string(mSavedJars.size()) + (read ? "" : "\tRELOAD_FAIL"));
+            const bool read = mSavedNest == nest && mSavedGrowth.Souls == saved.Souls && mSavedGrowth.Potions == saved.Potions && mSavedGrowth.Gear == saved.Gear &&
+                              mSavedJars.size() == brokenSaved;
+            row("reload\tnest=" + std::to_string(mSavedNest) + "\tsouls=" + std::to_string(mSavedGrowth.Souls) + "\tpotions=" + std::to_string(mSavedGrowth.Potions) + "\tjars=" +
+                std::to_string(mSavedJars.size()) + (read ? "" : "\tRELOAD_FAIL"));
             if (!read) ++mWaysBad;
             row(mWaysBad == 0 ? "WAYS_PASS" : "WAYS_FAIL\tbad=" + std::to_string(mWaysBad));
             Evidence(world, mWaysBad == 0 ? "WAYS_PASS" : "WAYS_FAIL");
@@ -1606,6 +1761,11 @@ namespace CaucasianEagle
             else if (l1 < .5f) result = "water";
             else if (slope > 1.2f || mMap.Sliding) result = "steep";
             else if (ahead.Hit && ahead.GroundY > p.Position.y + .45f) result = "step";
+            else if (const auto* block = FindDoorwaysRuntimeSceneBlockingProxyForPlayer(*world.RuntimeScene, {p.Position.x + fx * .6f, p.Position.y + .05f, p.Position.z + fz * .6f},
+                                                                                         p.CollisionRadius, p.CollisionHeight);
+                     block && (block->Name.find("PieceBlock") != std::string::npos || block->SourceObjectName.find("PieceBlock") != std::string::npos))
+                result = "post_or_rail";   // (2026-11-29: a post, a rail or a lamp of the path's stone pieces, build_mountain.py's blocks_of: the
+                                           // lamp bridge's railing at 2,900 m, BLOCKED in every run since 2026-11-28)
             else result = "BLOCKED";
         }
         if (result.empty()) return;
@@ -1634,10 +1794,12 @@ namespace CaucasianEagle
     // Unattended (CAUCASIAN_EAGLE_DEMO=16): her horses on their rings. For each ring with both its stables: she is put by
     // its first stable's horse and takes it (G); rides 150 m of the way, steered along its middle (W, A and D); then before
     // each of its gaps in turn (put 55 m short of it, she on it): cantering on, Space 2 to 6 m before its brink: it must
-    // land beyond with her on it; at the second gap first without Space: it must stop at the brink, not go over; then put
+    // land beyond with her on it; at the second gap first without Space: it must go over the brink and fall into the gap
+    // (2026-11-29, the owner: it "should fall if where crossed the edges"); she gets down there, it must wait where she
+    // left it, she takes it again, and that gap is leapt from 55 m short; then put
     // 60 m short of the last stable, ridden past it: the ring's end must hold it within 7 m of the stable's door; G there:
     // given back (its stable the last). The jars its hooves break are counted: none on a ring is a failure; nor may it
-    // stray more than 2.6 m from the way's middle. G's prompt is read before each G and once she is 160 m from her horse:
+    // stray further from the way's middle than its half width (RingHalf). G's prompt is read before each G and once she is 160 m from her horse:
     // RIDE THE ... by it, nothing on it at a gap or far from it, LEAVE THE ... IN ITS STABLE on it by its last stable
     // (CAUCASIAN_EAGLE_RIDE_SHOTS: the runner takes pictures, the HUD too, by its horse and at its last stable). ride.tsv:
     // a line a step; RIDE_PASS or RIDE_FAIL at its end.
@@ -1853,6 +2015,9 @@ namespace CaucasianEagle
         auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
         if (mClock < 3 || !world.RuntimeScene || !world.RuntimeScene->Loaded || !mWayside.Laid()) return;
         host.Combat.RestorePlayerHealth(world, 10000);   // (she is kept whole)
+        // m from a ring way's middle to its edge (the map's rings.HALF: 2.6 until 2026-11-29, the owner: "round pathes are so
+        // small for horse and make it 3x time width")
+        constexpr float RingHalf = 7.8f;
         const auto table = std::filesystem::path(mLog).parent_path() / "ride.tsv";
         const auto fail = [&](const std::string& why) { ++mRideBad; mRideWhy += (mRideWhy.empty() ? "" : ",") + why; std::ofstream(table, std::ios::app) << "FAIL\t" << why << '\n'; };
         const auto note = [&](const std::string& what) { std::ofstream(table, std::ios::app) << mRideRing + 1 << '\t' << what << '\n'; };
@@ -1999,12 +2164,13 @@ namespace CaucasianEagle
         case AtWarm:
         {   // along its way: first onto it from its stable's yard (its horse waits there since 2026-11-28, 10 m from the
             // way's middle: how far it strays is counted from when it is on its way, within 1.5 m of its middle); then off
-            // its way (2026-11-28, the owner: "let us move out of path"), 5.5 m to the side, on the longest run where the
-            // way's side is open (ground stepping out to there, at most 0.6 m up or 1.5 m down at each step, and no rail of
-            // a walk or wall across a ray at the horse's knees or its chest: on the frost ring it rode into a walk's rail),
-            // looked at every 3 m from 50 m to 60 m short of its first gap (or 900 m): of 30 m at least, off it for all but
-            // its last 12 m, 48 m at most (the fire and frost rings' first 500 m are mostly walks, drops and gorges, the
-            // frost ring's side open 30 m at most before its first gap); back to its middle after, held to it 20 m on
+            // its way (2026-11-28, the owner: "let us move out of path"), RingHalf + 2.9 m to the side (past its edge), on the
+            // longest run where the way's side is open (ground stepping out to there, at most 0.6 m up or 1.5 m down at each
+            // step, and no rail of a walk or wall across a ray at the horse's knees or its chest: on the frost ring it rode
+            // into a walk's rail), looked at every 3 m from 50 m to 60 m short of its first gap (or 900 m): of 30 m at least,
+            // off it for all but its last 12 m, 48 m at most (the fire and frost rings' first 500 m are mostly walks, drops
+            // and gorges, the frost ring's side open 30 m at most before its first gap); back to its middle after, held to it
+            // 20 m on
             const float m = kit.HorseAlong(kind) - mRideFrom;
             if (mRideOnce == 0)
             {
@@ -2014,7 +2180,7 @@ namespace CaucasianEagle
                     float yaw = 0; const XMFLOAT3 q = at(mRideFrom + s, yaw);
                     const float ox = std::cos(yaw) * side, oz = -std::sin(yaw) * side;
                     float h = q.y;
-                    for (const float d : {2.f, 3.5f, 4.5f, 5.5f})
+                    for (const float d : {2.f, RingHalf - 3.3f, RingHalf - .8f, RingHalf + .9f, RingHalf + 1.9f, RingHalf + 2.9f})
                     {
                         const auto g = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, q.x + ox * d, q.z + oz * d, h - 1.5f, h + .6f);
                         if (!g.Hit) return false;
@@ -2023,7 +2189,8 @@ namespace CaucasianEagle
                     for (const float up : {.6f, 1.2f})
                     {
                         DoorwaysRuntimeCameraObstructionResult hit{};
-                        if (QueryDoorwaysRuntimeSceneCameraObstruction(*world.RuntimeScene, XMFLOAT3{q.x, q.y + up, q.z}, XMFLOAT3{q.x + ox * 5.5f, h + up, q.z + oz * 5.5f}, .05f, 0.f, hit))
+                        const float d = RingHalf + 2.9f;
+                        if (QueryDoorwaysRuntimeSceneCameraObstruction(*world.RuntimeScene, XMFLOAT3{q.x, q.y + up, q.z}, XMFLOAT3{q.x + ox * d, h + up, q.z + oz * d}, .05f, 0.f, hit))
                             return false;
                     }
                     return true;
@@ -2049,7 +2216,7 @@ namespace CaucasianEagle
             const float offAt = mRideOffAt, offFor = mRideOffFor, upTo = offAt + offFor + 40.f;
             const bool off = mRideSide != 0 && m > offAt && m < offAt + offFor;
             if (!mRideJoined && kit.RiddenHorse() == kind && p.IsGrounded && std::abs(kit.HorseAside(kind)) < 1.5f) mRideJoined = true;
-            ride(true, off ? 5.5f * mRideSide : 0.f, mRideJoined && (m < offAt - 5.f || m > offAt + offFor + 20.f));
+            ride(true, off ? (RingHalf + 2.9f) * mRideSide : 0.f, mRideJoined && (m < offAt - 5.f || m > offAt + offFor + 20.f));
             if (off && p.IsGrounded) mRideOff = (std::max)(mRideOff, kit.HorseAside(kind) * mRideSide);
             if (!mRideJoined && m > 45.f)
             {
@@ -2062,7 +2229,7 @@ namespace CaucasianEagle
                      (mRideSide != 0 ? "_off_its_way_" + std::to_string(mRideOff) + "_m_from_" + std::to_string(static_cast<int>(offAt)) + "_m_for_" +
                                            std::to_string(static_cast<int>(offFor)) + "_m"
                                      : std::string("_no_open_side_of_30_m_before_its_first_gap")));
-                if (mRideSide != 0 && mRideOff < 3.5f) fail("ring" + std::to_string(r + 1) + "_held_to_its_way_" + std::to_string(mRideOff));
+                if (mRideSide != 0 && mRideOff < RingHalf + .9f) fail("ring" + std::to_string(r + 1) + "_held_to_its_way_" + std::to_string(mRideOff));
                 go(AtGap);
             }
             else if (mRideClock > 40.f + (std::max)(0.f, upTo - 150.f) / 4.f)
@@ -2087,25 +2254,32 @@ namespace CaucasianEagle
         {
             const auto& gap = *gaps[static_cast<size_t>(mRideGap)];
             const float m = kit.HorseAlong(kind), nearEdge = gap.Along - .5f * gap.Width, farEdge = gap.Along + .5f * gap.Width;
-            const bool refuse = mRideGap == 1 && !mRideRefused;   // (at its second gap: first ridden at without Space)
+            // (at its second gap: ridden at without Space, it goes over its brink and falls into it: 2026-11-29, the owner:
+            // "it should fall if where crossed the edges"; it stopped there before)
+            const bool without = mRideGap == 1 && !mRideRefused;
             const std::string name = "ring" + std::to_string(r + 1) + "_gap" + std::to_string(mRideGap) + "_" + gap.Kind;
             if (mRideClock < .4f) { stop(); return; }
             ride(true, 0.f, true);
             if (kit.RiddenHorse() != kind) { fail(name + "_not_ridden" + where()); mRideGap = static_cast<int>(gaps.size()); go(AtEnd); return; }
+            if (without)
+            {
+                mRideBest = (std::max)(mRideBest, m);
+                if (m > nearEdge && p.Position.y < gap.P.y - 6.f)
+                {   // down in it: there she gets down, leaves it, and comes back to it (AtLeave), and the next gap from where
+                    // she is put
+                    note(name + "_rode_over_its_brink_without_a_leap_and_fell_" + std::to_string(gap.P.y - p.Position.y) + "_m");
+                    mRideRefused = true; go(AtLeave); return;
+                }
+                mRideStill = kit.HorseSpeed(kind) < .2f && m > nearEdge - 6.f ? mRideStill + dt : 0.f;
+                if (mRideStill > 1.f) { fail(name + "_stopped_at_its_brink_" + std::to_string(nearEdge - m)); mRideRefused = true; ++mRideGap; go(AtGap); return; }
+                if (mRideClock > 25.f) { fail(name + "_never_reached"); mRideRefused = true; ++mRideGap; go(AtGap); }
+                return;
+            }
             if (m > nearEdge && m < farEdge && p.Position.y < gap.P.y - 6.f)
             {   // short: into the gap (no throw since 2026-11-28: she rides on down there); the next from where she is put
                 fail(name + "_fell_into_it_" + std::to_string(mRideBest - nearEdge) + "_m_past_its_brink" +
                      (mRideJumped ? "_asked_" + std::to_string(mRideAskFrom) + "_off_" + std::to_string(mRideLeapFrom) + "_m_before_it" : std::string()));
                 ++mRideGap; go(AtGap); return;
-            }
-            if (refuse)
-            {
-                mRideBest = (std::max)(mRideBest, m);
-                if (m > nearEdge + 1.5f) { fail(name + "_went_over_without_a_leap"); mRideRefused = true; ++mRideGap; go(AtGap); return; }
-                mRideStill = kit.HorseSpeed(kind) < .2f && m > nearEdge - 6.f ? mRideStill + dt : 0.f;
-                if (mRideStill > 1.f) { note(name + "_refused_at_" + std::to_string(nearEdge - m) + "_m_from_the_brink"); mRideRefused = true; go(AtLeave); return; }
-                if (mRideClock > 25.f) { fail(name + "_never_reached"); mRideRefused = true; ++mRideGap; go(AtGap); }
-                return;
             }
             // its leap asked 5 to 6 m before the brink: on its ring it is taken at the brink (2026-11-28: taken where asked, from
             // 6 m before it the canter's leap, 8.8 to 10 m on the level, fell short of some far sides); where it left the
@@ -2128,15 +2302,25 @@ namespace CaucasianEagle
         }
         case AtLeave:
         {   // left out on its ring it waits there (2026-11-28, the owner: "do not dissappear horse before she reaches other side
-            // of ring or death"): down from it at the brink; she put 160 m back along the way (once, it went back to its stable
+            // of ring or death"): down from it where it fell (in its second gap); she put 160 m back along the way (once, it went back to its stable
             // when she was 150 m from it); 3 s; it is where she left it; she put by it and on it again
             stop();
             const XMFLOAT3 its = kit.HorseAt(kind);
             const std::string name = "ring" + std::to_string(r + 1) + "_gap" + std::to_string(mRideGap);
             if (mRideOnce == 0 && mRideClock > .5f) { promptIs(L"", "on_it_at_a_gap"); kit.RideKey(); mRideOnce = 1; mRideClock = 0; return; }
-            if (mRideOnce == 1 && mRideClock > 2.f)
-            {
-                if (kit.RiddenHorse() == kind) { fail(name + "_would_not_get_down"); go(AtGap); return; }
+            if (mRideOnce == 1)
+            {   // (G in its fall, 6 m into it: it cannot carry her, and she is off it at once, in the air; it falls on alone and
+                // waits where it comes down, or, fallen over 40 m, as down a cliff beside the frost ring's second gap, goes back
+                // to its stable. Before 2026-11-29 G reined it in, WHOA, and there she stayed on it as it fell)
+                if (kit.RiddenHorse() == kind)
+                {
+                    if (mRideClock > 8.f) { fail(name + "_would_not_get_down"); go(AtGap); }
+                    return;
+                }
+                if (mRideClock < 3.f) return;   // (its fall alone is over in 2.1 s at the most: 40 m from where it left the ground)
+                mRideHomeDown = kit.HorseHome(kind);
+                note(name + "_off_it_in_its_fall_" + (mRideHomeDown >= 0 ? "it_fell_far_and_went_back_to_its_stable_" + std::to_string(mRideHomeDown)
+                                                                          : "it_came_down_" + std::to_string(gaps[static_cast<size_t>(mRideGap)]->P.y - its.y) + "_m_under_its_way"));
                 mRideLeftAt = its;
                 float yaw = 0; const XMFLOAT3 q = at(kit.HorseAlong(kind) - 160.f, yaw);
                 Put(host, q, yaw); mRideOnce = 2; mRideClock = 0; return;
@@ -2144,8 +2328,8 @@ namespace CaucasianEagle
             if (mRideOnce == 2 && mRideClock > 3.f)
             {
                 const float moved = std::hypot(its.x - mRideLeftAt.x, its.z - mRideLeftAt.z);
-                if (kit.HorseHome(kind) != -1 || moved > 1.f) fail(name + "_left_out_it_went_home_" + std::to_string(kit.HorseHome(kind)) + "_moved_" + std::to_string(moved));
-                else note(name + "_left_out_it_waited_" + std::to_string(std::hypot(its.x - p.Position.x, its.z - p.Position.z)) + "_m_from_her");
+                if (kit.HorseHome(kind) != mRideHomeDown || moved > 1.f) fail(name + "_left_out_it_went_home_" + std::to_string(kit.HorseHome(kind)) + "_moved_" + std::to_string(moved));
+                else note(name + (mRideHomeDown >= 0 ? "_in_its_stable_it_waited_" : "_left_out_it_waited_") + std::to_string(std::hypot(its.x - p.Position.x, its.z - p.Position.z)) + "_m_from_her");
                 promptIs(L"", "far_from_it");
                 const float yaw = kit.HorseYaw(kind);
                 XMFLOAT3 spot{its.x - std::sin(yaw) * 2.6f, its.y, its.z - std::cos(yaw) * 2.6f};
@@ -2211,7 +2395,7 @@ namespace CaucasianEagle
                 else note("given_back_at_its_last_stable");
                 note("jars_broken_" + std::to_string(mRideRingJars) + "_aside_most_" + std::to_string(mRideAside));
                 if (mRideRingJars == 0) fail("ring" + std::to_string(r + 1) + "_no_jar_broken");
-                if (mRideAside > 2.6f) fail("ring" + std::to_string(r + 1) + "_strayed_" + std::to_string(mRideAside));
+                if (mRideAside > RingHalf) fail("ring" + std::to_string(r + 1) + "_strayed_" + std::to_string(mRideAside));
                 ++mRideRing; go(AtRing);
             }
             return;
@@ -2582,7 +2766,7 @@ namespace CaucasianEagle
             if (mTourPhase == 0)
             {   // where she stands: on the way (a cave's line) this far before it, facing it
                 mTourNote.clear();
-                std::copy(std::begin(mGrowth.AscentCrystals), std::end(mGrowth.AscentCrystals), std::begin(mTourHad));
+                mTourHad = mGrowth.Souls;
                 XMFLOAT3 at{};
                 const float back = pl.Boss ? 24.f : pl.Cave >= 0 ? 9.f : 14.f;
                 if (pl.Cave < 0 && pl.Spur.empty())
@@ -2640,6 +2824,7 @@ namespace CaucasianEagle
                         along += step;
                     }
                 }
+                mCreatures.MountainHome(index);   // (awake since an earlier stop and walking its stretch: at its place, as it woke)
                 Put(host, at, std::atan2(pl.P.x - at.x, pl.P.z - at.z)); mTourStand = at;
                 mTourPhase = 1; mTourClock = 0; mTourDamage = 0; mTourWoke = 0; mTourFirst = 0; mTourOff = -1;
                 return;
@@ -2697,14 +2882,7 @@ namespace CaucasianEagle
                 for (const auto& c : mCreatureList)
                     if (c.Group == index) { ++wanted; if (std::find(done.begin(), done.end(), c.Id) != done.end()) ++beaten; }
                 if (beaten != wanted) bad("not_beaten");
-                {   // what they left: crystals of their stretch's kind only (AscentGrowth::CrystalKindOf)
-                    const int kind = AscentGrowth::CrystalKindOf(GroupStretch(index));
-                    int left = 0, others = 0;
-                    for (int k = 0; k < AscentGrowth::CrystalKinds; ++k) (k == kind ? left : others) += mGrowth.AscentCrystals[k] - mTourHad[k];
-                    mTourNote += (mTourNote.empty() ? "" : ",") + std::string("crystals_") + AscentGrowth::CrystalId(kind) + "_" + std::to_string(left);
-                    if (others != 0) bad("crystals_of_another_kind_" + std::to_string(others));
-                    if (beaten > 0 && left <= 0) bad("no_crystals_left");
-                }
+                if (mGrowth.Souls != mTourHad) bad("souls_from_creatures_" + std::to_string(mGrowth.Souls - mTourHad));   // (since 0.5.5 they leave her none)
                 row(mTourRow + std::to_string(beaten) + "/" + std::to_string(wanted) + '\t' + mTourNote);
                 ++mTourAt; mTourPhase = 0; mTourClock = 0;
             }
@@ -2907,8 +3085,9 @@ namespace CaucasianEagle
         const auto t0 = std::chrono::steady_clock::now();
         std::ofstream out(std::filesystem::path(mLog).parent_path() / "ground.tsv");
         out << "x\tz\tland\tground\tresult\n";
-        long long columns = 0, land = 0, held = 0, holes = 0, off = 0, caves = 0, walls = 0;
+        long long columns = 0, land = 0, held = 0, holes = 0, off = 0, caves = 0, walls = 0, rocks = 0;
         constexpr float Step = 16.f, Near = 8.f;
+        PrepareDoorwaysRuntimeSceneSteepGround(*scene);
         for (float z = z0 + Step * .5f; z < z1; z += Step)
             for (float x = x0 + Step * .5f; x < x1; x += Step)
             {
@@ -2930,12 +3109,25 @@ namespace CaucasianEagle
                         steep = std::max(steep, std::sqrt(gx * gx + gz * gz));
                     }
                 if (steep > 1.6f) { ++walls; continue; }
+                // or steep by the collision itself (2026-11-29: the carved rock is its own collision wherever it lies off
+                // the land's 6 m cells, as drawn, and steeper than they at places): the engine's steep faces hold her
+                // there as walls (SteepGroundBlocks). Moved 3 m across the column at about the land's height four ways,
+                // a body as hers pushed off a face in one of them: rock too steep to stand on, a wall.
+                bool rock = false;
+                for (int k = 0; k < 4 && !rock; ++k)
+                {
+                    const float ax = k == 0 ? 1.f : k == 1 ? -1.f : 0.f, az = k == 2 ? 1.f : k == 3 ? -1.f : 0.f;
+                    for (float feet = l - 2.5f; feet <= l + .6f && !rock; feet += 1.f)
+                        rock = ResolveDoorwaysRuntimeSceneSteepGround(*scene, {x - ax * 3.f, feet, z - az * 3.f}, {x + ax * 3.f, feet, z + az * 3.f},
+                                                                      .35f, 1.7f, .45f).Held;
+                }
+                if (rock) { ++rocks; out << x << '\t' << z << '\t' << l << "\t-\tsteep_rock\n"; continue; }
                 const DoorwaysGroundQueryResult w = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*scene, x, z, l - 400.f, l + 400.f);
                 if (w.Hit) { ++off; out << x << '\t' << z << '\t' << l << '\t' << w.GroundY << "\tfar_off\n"; }
                 else { ++holes; out << x << '\t' << z << '\t' << l << "\t-\thole\n"; }
             }
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        out << "columns\t" << columns << "\tover_land\t" << land << "\theld\t" << held << "\tcaves\t" << caves << "\twalls\t" << walls << "\tfar_off\t" << off << "\tholes\t" << holes << "\tseconds\t" << secs << '\n';
+        out << "columns\t" << columns << "\tover_land\t" << land << "\theld\t" << held << "\tcaves\t" << caves << "\twalls\t" << walls << "\tsteep_rock\t" << rocks << "\tfar_off\t" << off << "\tholes\t" << holes << "\tseconds\t" << secs << '\n';
         out << (holes == 0 ? "GROUND_PASS" : "GROUND_FAIL") << "\tholes=" << holes << "\tfar_off=" << off << '\n';
         out.close();
         mGround = false; PostQuitMessage(holes == 0 ? 0 : 2);
@@ -2950,7 +3142,8 @@ namespace CaucasianEagle
         {   // (the load's log: each of the climb's first frames, how long the one before it took)
             char line[64]; std::snprintf(line, sizeof line, "frame %d: %.1f ms", mFrames, realDt * 1000.f); LoadMark(line);
         }
-        if (mLoadTest && mLoadClock >= 0 && (mLoadClock += realDt) > 12.f) { LoadMark("out"); mLoadTest = false; PostQuitMessage(0); }
+        if (mLoadTest && mLoadClock >= 0) FrameTimes(false);
+        if (mLoadTest && mLoadClock >= 0 && (mLoadClock += realDt) > 12.f) { LoadMark("out"); FrameTimes(true); mLoadTest = false; PostQuitMessage(0); }
         auto& session = GameSession(); auto& world = host.World; auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
         const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
         const bool alive = host.Combat.PlayerActionsAllowed();
@@ -2962,31 +3155,29 @@ namespace CaucasianEagle
         // places of 17 (2026-11-27, soul-trace.tsv). The map's rescue (Air) is off then too, below.)
         if (!(mMap.SoulPuts && kit.SoulState() == 3)) mMap.KeepOutOfRock(p, flying, dt, world.RuntimeScene);
         if (mPointerTest) PointerTest(host, realDt);
-        if (mQuestTest) QuestTest(host, realDt);
+        if (mGather) GatherTest(host, realDt);   // (here: it opens and closes her window too)
         if (mSoulTest) SoulTest(host, realDt);   // (here: it opens and closes her window too)
         if (mRideTest) RideTest(host, realDt);
         mMouse = ReadMouse(inputAllowed);   // (her menu and her window read it)
 
         // Esc: the pause panel (DrawHud); its keys
         // M: the whole mountain from outside, to turn and look over (MountainView.h). The game stands still; M or Esc closes it.
-        if (MountainView::Tried() && !mView.Open && mClock > 1 && mClock < 1.5f) mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit);
+        if (MountainView::Tried() && !mView.Open && mClock > 1 && mClock < 1.5f) mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach());
         if (mMapTest) MapTest(host, realDt);
         // M: the mountain in 3D, as before 0.5.2's detailed map (owner, 2026-11-21: "i like old map better for M"); Tab
         // from it the detailed map (AscentMap) and back; M or Esc closes either
-        // Tab otherwise: her quests (0.5.4; below). It is read here once a frame, and never with Alt held (Alt+Tab, away to
-        // another window, would leave her quests open behind her).
+        // (Tab opened her quests in 0.5.4: since 0.5.5 it only goes between the two.) It is read here once a frame, and never
+        // with Alt held (Alt+Tab is away to another window).
         const bool keyM = !mPaused && !mSmoke && !mClimb && !mTour && !mGrowthOpen && Press('M', inputAllowed);
         const bool tabKey = Press(VK_TAB, inputAllowed && !IsDoorwaysKeyDown(VK_MENU));
-        const bool tabTest = mTestKey == VK_TAB;   // (the quests' test's)
-        if (tabTest) mTestKey = 0;
         const bool keyTab = (mChart.Open || mView.Open) && tabKey;
         if (keyM)
         {
             if (mChart.Open) { mChart.Hide(); session.FreeCursor = false; mHoldBlade = true; Sound::PlayUi("ui/close", .6f); }
             else if (mView.Open) { mView.Hide(session, world.MainCamera); session.FreeCursor = false; mHoldBlade = true; Sound::PlayUi("ui/close", .6f); }
-            else { mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit); mView.Explored = true; Sound::PlayUi("ui/open", .6f); }
+            else { mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach()); mView.Explored = true; Sound::PlayUi("ui/open", .6f); }
         }
-        else if (keyTab && mChart.Open) { mChart.Hide(); mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit); mView.Explored = true; }
+        else if (keyTab && mChart.Open) { mChart.Hide(); mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach()); mView.Explored = true; }
         else if (keyTab && mView.Open && mChart.Loaded()) { mView.Hide(session, world.MainCamera); mChart.Show(p.Position); }
         if (mChart.Open)
         {
@@ -3046,9 +3237,8 @@ namespace CaucasianEagle
             OutputDebugStringA(line);
             if (mTrace) Evidence(world, ("wayside_jars_" + std::to_string(mWayside.Jars().size())).c_str());
         }
-        // I: her window (AscentGrowth): her gear, what it gives, her gears to come; her crystals and what she carries. I, Esc
-        // or a click on CLOSE closes. While it is open the pointer shows and the mouse leaves the camera alone. The climb waits.
-        if (!mStudio) mHereKind = HereKind(p.Position);   // (her window's stage is over the summit: what is gathered where she really stands)
+        // I: her window (AscentGrowth): her gear, what it gives, her gears to come; her souls and what she carries. I, Esc or
+        // a click on CLOSE closes. While it is open the pointer shows and the mouse leaves the camera alone. The climb waits.
         mGrowthFade = std::clamp(mGrowthFade + (mGrowthOpen ? 1.f : -1.f) * realDt / .18f, 0.f, 1.f);
         mGrowthFlash = std::max(0.f, mGrowthFlash - realDt * 2.5f);
         mSavedMark = std::max(0.f, mSavedMark - realDt);
@@ -3058,8 +3248,7 @@ namespace CaucasianEagle
             if (!ridePrompt.empty()) mRidePrompt = ridePrompt;
             mRidePromptFade = std::clamp(mRidePromptFade + (ridePrompt.empty() ? -realDt / .2f : realDt / .1f), 0.f, 1.f);
         }
-        for (float& f : mCrystalFlash) f = std::max(0.f, f - realDt * 2.f);
-        if (!mPaused && !mSmoke && !mClimb && !mTour && !mQuestsOpen && alive && Press('I', inputAllowed))
+        if (!mPaused && !mSmoke && !mClimb && !mTour && alive && Press('I', inputAllowed))
         {
             mGrowthOpen = !mGrowthOpen; Sound::PlayUi(mGrowthOpen ? "ui/open" : "ui/close", .6f);
             if (!mGrowthOpen) { session.FreeCursor = false; mHoldBlade = true; }
@@ -3111,41 +3300,6 @@ namespace CaucasianEagle
             if (mShowTest) ShowTest(host, realDt);   // (its views are judged where the camera has just been put)
             return;
         }
-        // Tab: her quests (AscentQuests), anywhere: the quest market (Q until 0.5.4; the owner, 2026-11-26: "i also want to
-        // change quest market buton and it will be tab, keep tab changing maps while M"). W / S or the pointer choose one,
-        // Enter or a click on its TAKE buys it; Tab, Esc or a click on CLOSE closes. The climb waits while they are open, and
-        // the pointer shows. (A quest just done goes from the list on the HUD: its row's seconds pass here, so not while a
-        // map or her window is open over it.)
-        mQuestsFade = std::clamp(mQuestsFade + (mQuestsOpen ? 1.f : -1.f) * realDt / .18f, 0.f, 1.f);
-        mQuestFlash = std::max(0.f, mQuestFlash - realDt * 2.f);
-        if (!mQuestsOpen) mQuestLeaving.Pass(realDt);
-        if (mQuestsOpen)
-        {
-            session.FreeCursor = true;
-            const int set = AscentQuests::OpenSet(mGrowth);
-            const std::vector<int> rows = set >= 0 ? AscentQuests::Rows(set) : std::vector<int>{};
-            const int count = static_cast<int>(rows.size());
-            bool close = session.EscapePressed || !alive || tabKey || tabTest;
-            session.EscapePressed = false;
-            bool take = Pressed(VK_RETURN, inputAllowed) || Pressed(VK_SPACE, inputAllowed);
-            const int move = (Pressed('S', inputAllowed) || Pressed(VK_DOWN, inputAllowed) ? 1 : 0) - (Pressed('W', inputAllowed) || Pressed(VK_UP, inputAllowed) ? 1 : 0);
-            if (move != 0 && count > 0) { mQuestRow = (mQuestRow + move + count) % count; Sound::PlayUi("ui/move", .5f); }
-            if (mMouse.X >= 0 && (mMouse.Moved || mMouse.Click))
-            {   // the pointer: the quest it is over is chosen; a click on its TAKE buys it, on CLOSE closes
-                const int key = Pointer::Hit(Pointer::QuestTake, mMouse.X, mMouse.Y), row = key >= 0 ? key : Pointer::Hit(Pointer::QuestRow, mMouse.X, mMouse.Y);
-                if (row >= 0 && row < count && row != mQuestRow) { mQuestRow = row; Sound::PlayUi("ui/move", .5f); }
-                if (mMouse.Click)
-                {
-                    if (key >= 0) take = true;
-                    else if (Pointer::Hit(Pointer::CloseKey, mMouse.X, mMouse.Y) >= 0) close = true;
-                }
-            }
-            if (take && mQuestRow >= 0 && mQuestRow < count && !TakeQuest(rows[static_cast<size_t>(mQuestRow)])) Sound::PlayUi("ui/deny", .7f);
-            if (close) { mQuestsOpen = false; session.FreeCursor = false; mHoldBlade = true; Sound::PlayUi("ui/close", .6f); }
-            kit.SetInputBlocked(true);
-            kit.Update(world, host.WorldRender, host.Combat, 0, realDt, false);
-            return;
-        }
         // Esc: her menu (DrawMenu). Its settings window stands over it and has the keys while it is open.
         mFocused = inputAllowed;
         mMenuFade = std::clamp(mMenuFade + (mPaused ? 1.f : -1.f) * realDt / .15f, 0.f, 1.f);
@@ -3181,7 +3335,7 @@ namespace CaucasianEagle
                     {
                     case 0: mPaused = false; break;
                     case 1: mPaused = false; if (alive) { mGrowthOpen = true; Sound::PlayUi("ui/open", .6f); } break;
-                    case 2: mPaused = false; mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit); mView.Explored = true; break;
+                    case 2: mPaused = false; mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach()); mView.Explored = true; break;
                     case 3: Settings::Open(); break;   // her menu stays open under it
                     case 4: mPaused = false; mMap.Visit(host, mMap.Checkpoint); Notify(BackTitle(), Words(mMap.Stations[static_cast<size_t>(mMap.Checkpoint)].Name), 3); break;
                     case 5: if (!mMap.Nests.empty()) { mPaused = false; NewClimb(host); } break;
@@ -3207,7 +3361,7 @@ namespace CaucasianEagle
         }
         if (flying && !mFlying)
             Notify(L"IN FLIGHT", L"W flies where you look. Space climbs, Ctrl+Space sinks, R lands. Her wings last " +
-                   std::to_wstring(static_cast<int>(kit.FlightSeconds())) + L" seconds (I: grow them).", 4);
+                   std::to_wstring(static_cast<int>(kit.FlightSeconds())) + L" seconds, longer with each gear.", 4);
         if (!flying)
         {
             if (mFlying) { Sound::Play("nyxara/land", .6f); session.FreeFlightLandSpeed = 0; }
@@ -3231,12 +3385,11 @@ namespace CaucasianEagle
             const float tall = 1 + FormScale * static_cast<float>(form);
             world.AnimatedPlayerVisual.Scale = {tall, tall, tall};
             if (form > mFormShown && alive)
-            {   // a gear given: she changes, in its light
+            {   // a gear given (her souls: Become): she changes, in its light (what she became, the HUD says: NyxaraHud)
                 const auto tint = AscentGrowth::GearColour(form);
                 const XMFLOAT4 light{tint.R, tint.G, tint.B, 1};
                 kit.Effect({p.Position.x, p.Position.y + 1.3f, p.Position.z}, light, 120, 9.f, .34f);
                 kit.RingEffect({p.Position.x, p.Position.y + .05f, p.Position.z}, 7.f, light, 1.6f);
-                Notify(AscentGrowth::GearTitle(form), L"Her quests are done: wings, swords and armour, all new. Saved.", 6);
                 mGrowthFlash = 1;
                 Sound::Play("world/gift", .9f, 0);
             }
@@ -3263,10 +3416,6 @@ namespace CaucasianEagle
             if (station > 0) SaveHere(station);
             else Notify(L"NOT SAVED", L"She can save only standing in an Eagle Nest.", 3);
         }
-        // Tab: her quests, anywhere (the climb waits while they are open); a nest a quest asks her to reach; a set done, its gear
-        if (alive && (tabTest || (tabKey && allowed))) { QuestsOpen(); return; }
-        if (alive) if (const int station = NestAt(p.Position); station > 0) ReachNest(station);
-        if (alive) GearIfEarned();
         if (mSmoke) Smoke(host, realDt);
         if (mClimb) Climb(host, dt);
         if (mTour) Tour(host, dt);
@@ -3287,6 +3436,7 @@ namespace CaucasianEagle
         if (mMap.SoulPuts && (soulBack || kit.SoulState() == 3)) mMap.PutHere(p.Position);
         if (!mGrowthOpen && !mStudio) TowerStairs(host, dt, allowed);   // (in a tower: its stair, her pace, the camera)
         if (mFolkOn) mFolk.Update(world, mMap, dt);   // (the cliff cities' townspeople)
+        if (mSoulsOn) Souls(host, dt, alive);          // (her souls: those she touches, those near her, those reaching her)
         if (mCreaturesOn)
         {   // the creatures after her (as in the Character Lab): they wake, wait, fight, go home and sleep
             mCreatures.UpdateMountain(world, host.Combat, dt);
@@ -3299,12 +3449,8 @@ namespace CaucasianEagle
                 for (const auto& line : mCreatures.TakeMountainTrace()) Evidence(world, ("creature_" + line).c_str());
             mBeatenWritten = std::min(mBeatenWritten, mCreatures.MountainBeaten().size());
             while (mCreatures.MountainBeaten().size() > mBeatenWritten)
-            {   // a creature she beat leaves its crystals (0.5: it stays beaten only once she saves at a nest)
+            {   // a creature she beat (it stays beaten only once she saves at a nest; since 0.5.5 it leaves her nothing)
                 const std::string id = mCreatures.MountainBeaten()[mBeatenWritten++];
-                for (const auto& c : mCreatureList)
-                    if (c.Id == id) { GiveCrystals(AscentGrowth::CrystalKindOf(GroupStretch(c.Group)), Journey::KindCrystals(c.Kind)); break; }
-                Sound::Play("world/crystal", .6f, .1f);
-                CountQuests(AscentQuests::Beat, 1);
                 if (mTrace) Evidence(world, ("beaten_" + id).c_str());
             }
         }
@@ -3411,6 +3557,7 @@ namespace CaucasianEagle
         }
         mWayside.Draw(renderer, world, viewProjection, GetNyxaraKit().GlowTexture());
         GetNyxaraKit().Draw(renderer, world, viewProjection);
+        if (mSoulsOn) mSoulsFx.Draw(renderer, world.MainCamera.Position, viewProjection, GetNyxaraKit().FlairOn());   // (her souls, 0.5.5)
     }
 
     void EaglesAscentGame::AdjustEnvironment(EnvironmentSettings& environment)
@@ -3440,6 +3587,7 @@ namespace CaucasianEagle
         }
         mTourShot.clear();
         if (mSmoke) return true;
+        SoulsHud();   // (her souls' bar and her potions: NyxaraHud's)
         Ui ui(context, text);
         mHudW = ui.W; mHudH = ui.H; mHudS = ui.S;
         const float s = std::clamp(ui.S, .8f, 1.5f);
@@ -3548,7 +3696,8 @@ namespace CaucasianEagle
         {   // her window open, she shown in it (HerShowcase): nothing of the climb's HUD over her, only the window
             AscentGrowth::View v;
             v.Now = mGrowth; v.Fade = mGrowthFade; v.Flash = mGrowthFlash;
-            v.PotionHeal = PotionHeal; v.AtNest = NestAt(context.World.MainPlayer.Position) > 0; v.HereKind = mHereKind;
+            v.PotionHeal = PotionHeal; v.AtNest = NestAt(context.World.MainPlayer.Position) > 0; v.SoulFill = NyxaraHud().SoulFill;
+            for (int e = 0; e < 3; ++e) std::copy(NyxaraHud().SoulColours[e][1], NyxaraHud().SoulColours[e][1] + 3, v.SoulColour[e]);
             AscentGrowth::Draw(ui, v);
             DrawMenu(ui);
             Settings::Draw(ui, mFocused, false);
@@ -3589,31 +3738,13 @@ namespace CaucasianEagle
         // (no words hang over the way any more: the nests and where the road needs wings were titled in the world until
         // 2026-11-22; the owner: "no titles on roads ... leave it visible on M map". The M view still names the nests.)
 
-        {   // what she carries (0.5.3): wind, fire and ice crystals, potions (Z), and her window (I), under where she is
-            const float py = 76 * s, kh = 20 * s, icon = 19 * s, cw = 58 * s;
-            ui.Rect(14 * s, py, 396 * s, 34 * s, {.015f, .025f, .04f, .7f});
-            const int here = HereKind(p.Position);
-            for (int k = 0; k < AscentGrowth::CrystalKinds; ++k)
-            {
-                const auto t = AscentGrowth::CrystalColour(k);
-                const Color c{t.R, t.G, t.B, 1};
-                const float cx = 34 * s + static_cast<float>(k) * cw, flash = mCrystalFlash[k];
-                ui.Icon(HudArt::IconCrystal, cx, py + 17 * s, icon * (1 + .35f * flash), c);
-                ui.Text(std::to_wstring(mGrowth.AscentCrystals[k]), cx + 13 * s, py + 9 * s, body, flash > 0 ? Palette::White : Palette::Ink);
-                if (k == here) ui.Rect(cx - 10 * s, py + 30 * s, cw - 8 * s, 2 * s, c.Fade(.85f));   // (what she gathers here)
-            }
-            const wchar_t* z = Ui::KeyLabel(L"Z", PotionKey);
-            const float zw = ui.KeyWidth(z, kh), zx = 34 * s + 3 * cw + 6 * s + zw * .5f;
-            ui.Key(z, zx, py + 7 * s, kh, mGrowth.Potions > 0 ? Palette::White : Palette::Faint);
-            for (int i = 0; i < MaxPotions; ++i)
-                ui.Icon(HudArt::IconPotion, zx + zw * .5f + 6 * s + (static_cast<float>(i) + .5f) * 17 * s, py + 17 * s, 17 * s, i < mGrowth.Potions ? Palette::Red : Palette::Faint.Fade(.6f));
-            const float ix = 352 * s;
+        {   // her window (I), under where she is (0.5.5: her potions are by her health now, NyxaraHud; her crystals are gone)
+            const float py = 76 * s, kh = 20 * s, ix = 34 * s;
+            ui.Rect(14 * s, py, 92 * s, 34 * s, {.015f, .025f, .04f, .7f});
             ui.Key(Ui::KeyLabel(L"I", 'I'), ix, py + 7 * s, kh, Palette::White);
             ui.Text(L"GEAR", ix + 14 * s, py + 10 * s, tiny, Palette::Dim);
-            // (the quests she is on, down to over her health at the most: NyxaraHud's emblem is 114 units up from the bottom)
-            if (!mQuestsOpen) AscentQuests::DrawTaken(ui, mGrowth, mQuestLeaving, 14 * s, py + 40 * s, ui.H - 124 * s);
         }
-        if (NestAt(p.Position) > 0 && !mGrowthOpen && !mQuestsOpen)
+        if (NestAt(p.Position) > 0 && !mGrowthOpen)
         {   // in a nest: H saves
             const float y = ui.H * .70f, kh = 26 * s;
             const std::wstring words = NestAt(p.Position) == mSavedNest ? L"SAVE AGAIN AT THIS EAGLE NEST" : L"SAVE AT THIS EAGLE NEST";
@@ -3623,7 +3754,7 @@ namespace CaucasianEagle
             ui.Key(L"H", left + kw * .5f, y, kh, Palette::GoldLight);
             ui.Text(words, left + kw + 10 * s, y + (kh - ui.Height(body)) * .5f, body, Palette::Ink);
         }
-        if (mRidePromptFade > 0 && !mGrowthOpen && !mQuestsOpen)
+        if (mRidePromptFade > 0 && !mGrowthOpen)
         {   // by her horse: what G does (NyxaraKit::RidePrompt), as a nest's H is shown; under it if she is in a nest too
             const float a = mRidePromptFade, kh = 26 * s, y = ui.H * .70f + (NestAt(p.Position) > 0 ? kh + 18 * s : 0.f);
             const wchar_t* g = Ui::KeyLabel(L"G", 'G');
@@ -3657,17 +3788,12 @@ namespace CaucasianEagle
             ui.Centered(mNoticeTitle, ui.W * .5f, ui.H * .16f, big, Palette::Gold.Fade(a));
             ui.Centered(mNoticeLine, ui.W * .5f, ui.H * .16f + 30 * s, body, Palette::Ink.Fade(a));
         }
-        if (mQuestsFade > 0)
-        {   // her quests (Tab)
-            AscentQuests::View v;
-            v.Now = mGrowth; v.Selected = mQuestRow; v.Fade = mQuestsFade; v.Flash = mQuestFlash; v.FlashRow = mQuestFlashRow;
-            AscentQuests::Draw(ui, v);
-        }
         if (mGrowthFade > 0)
         {   // her window (I): her gear (AscentGrowth)
             AscentGrowth::View v;
             v.Now = mGrowth; v.Fade = mGrowthFade; v.Flash = mGrowthFlash;
-            v.PotionHeal = PotionHeal; v.AtNest = NestAt(p.Position) > 0; v.HereKind = mHereKind;
+            v.PotionHeal = PotionHeal; v.AtNest = NestAt(p.Position) > 0; v.SoulFill = NyxaraHud().SoulFill;
+            for (int e = 0; e < 3; ++e) std::copy(NyxaraHud().SoulColours[e][1], NyxaraHud().SoulColours[e][1] + 3, v.SoulColour[e]);
             AscentGrowth::Draw(ui, v);
         }
         DrawMenu(ui);
@@ -3740,6 +3866,7 @@ namespace CaucasianEagle
             if (mTrace) Evidence(world, ("wayside_jars_" + std::to_string(mWayside.Jars().size())).c_str());
             LoadMark("ready: the jars laid");
         }
+        if (mSoulsOn && !mStanding.Laid()) LaySouls(world);
         if (mFolkOn && !mFolk.Placed()) { mFolk.Update(world, mMap, 0.f); LoadMark("ready: the townspeople placed"); }
         if (mGearShown != mGrowth.Gear) { ShowGear(host); LoadMark("ready: her gear's look"); }
     }
@@ -4281,9 +4408,12 @@ namespace CaucasianEagle
         return mMap.Nests.empty() ? L"BACK AT THE CHECKPOINT" : mMap.Checkpoint == 0 ? L"BACK ON THE SHORE" : L"BACK AT THE EAGLE NEST";
     }
 
-    // eagles-ascent.sav: "rules 2" (0.5.2: her nine levels), "nest <station>", her crystals and potions, "level <item>
-    // <level>" and "look <item> <level>" for her wings, swords and armour, then "beaten <id>" for every creature she has
-    // beaten and "jar <id>" for every clay jar she has broken
+    // eagles-ascent.sav: "rules 4" (0.5.5: her souls), "nest <station>", "souls <n>" (of the element she gathers),
+    // "potions <n>", "gear <g>", then "beaten <id>" for every creature she has beaten, "jar <id>" for every clay jar she
+    // has broken and "soul <id>" for every soul standing about she has taken. A save of an older version is not read as
+    // progress: the climb from the shore (the owner, 2026-11-29, of 0.5.3's and 0.5.4's "rules 3", her gears by quests and
+    // crystals: "the people who has other versions and has prrogress that doesnt count"; 2026-11-22, of the nine levels'
+    // before them). Its file stays as it is until she saves at a nest, or her souls make her a new gear.
     void EaglesAscentGame::LoadSave()
     {
         if (mSavePath.empty())
@@ -4292,7 +4422,7 @@ namespace CaucasianEagle
             mSaveTest = !named.empty();
             mSavePath = mSaveTest ? std::filesystem::path(named) : ResolveDoorwaysSettingsPaths().Player.parent_path() / AscentSaveFileName;
         }
-        mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+        mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
         if (mMap.Nests.empty()) return;
         std::ifstream in(mSavePath);
         if (!in) return;
@@ -4305,26 +4435,19 @@ namespace CaucasianEagle
             if (word == "rules") in >> rules;
             else if (word == "nest") in >> mSavedNest;
             else if (word == "beaten") { std::string id; if (in >> id) mSavedBeaten.push_back(id); }
-            else if (word == "crystals")
-            {   // wind, fire, ice (0.5.3)
-                std::string rest; std::getline(in, rest); std::istringstream counts(rest);
-                for (int& c : mSavedGrowth.AscentCrystals) if (!(counts >> c)) { c = 0; break; }
-            }
+            else if (word == "souls") in >> mSavedGrowth.Souls;
             else if (word == "potions") in >> mSavedGrowth.Potions;
             else if (word == "gear") in >> mSavedGrowth.Gear;
-            else if (word == "quest")
-            {   // its id, its state, how far (AscentQuests)
-                std::string id; int state = 0, count = 0;
-                if (in >> id >> state >> count) if (const int q = AscentQuests::QuestIndex(id); q >= 0) { mSavedGrowth.QuestState[q] = state; mSavedGrowth.QuestCount[q] = count; }
-            }
             else if (word == "jar") { std::string id; if (in >> id) mSavedJars.push_back(id); }
-            // (a "place <id>" line, in a save from before 2026-11-21's hidden places were taken away: skipped)
+            else if (word == "soul") { std::string id; if (in >> id) mSavedSouls.push_back(id); }
+            // (0.5.3 and 0.5.4's "crystals" and "quest" lines, and a "place" line from before 2026-11-21: skipped)
             else std::getline(in, word);
         }
         if (mSavedNest < 0 || mSavedNest >= static_cast<int>(mMap.Stations.size()) || !mMap.Stations[static_cast<size_t>(mSavedNest)].Checkpoint) mSavedNest = 0;
-        if (any && rules < 3)
-        {   // a save from before her gears (the nine levels, 0.5.2, or older): she starts the climb again (the owner, 2026-11-22)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear();
+        if (any && rules < 4)
+        {   // a save from before her souls (0.5.3's and 0.5.4's gears by quests, 0.5.2's nine levels, or older): she starts
+            // the climb again (the owner, 2026-11-29 and 2026-11-22)
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
         }
         AscentGrowth::Clamp(mSavedGrowth);
     }
@@ -4335,18 +4458,16 @@ namespace CaucasianEagle
         std::error_code ignored;
         std::filesystem::create_directories(mSavePath.parent_path(), ignored);
         std::ofstream out(mSavePath, std::ios::trunc);
-        out << "# The Eagle's Ascent: the Eagle Nest she saved at (H there), her gear (0.5.3: 0 her own .. 3), her crystals (wind fire ice)\n";
-        out << "# and potions, her quests she has taken, the creatures she has beaten, the clay jars she has broken, as they were when she saved\n";
-        out << "rules 3\n";
+        out << "# The Eagle's Ascent: the Eagle Nest she saved at (H there), her souls of the element she gathers (0.5.5), her potions,\n";
+        out << "# her gear (0 her own .. 3), the creatures she has beaten, the clay jars she has broken, the souls she has taken, as they were when she saved\n";
+        out << "rules 4\n";
         out << "nest " << mSavedNest << "\n";
-        out << "crystals " << mSavedGrowth.AscentCrystals[0] << " " << mSavedGrowth.AscentCrystals[1] << " " << mSavedGrowth.AscentCrystals[2]
-            << "\npotions " << mSavedGrowth.Potions << "\n";
+        out << "souls " << mSavedGrowth.Souls << "\n";
+        out << "potions " << mSavedGrowth.Potions << "\n";
         out << "gear " << mSavedGrowth.Gear << "\n";
-        for (int q = 0; q < AscentQuests::QuestCount(); ++q)   // (her quests she has taken: id, state, how far)
-            if (mSavedGrowth.QuestState[q] != 0 || mSavedGrowth.QuestCount[q] != 0)
-                out << "quest " << AscentQuests::QuestAt(q).Id << " " << mSavedGrowth.QuestState[q] << " " << mSavedGrowth.QuestCount[q] << "\n";
         for (const auto& id : mSavedBeaten) out << "beaten " << id << "\n";
         for (const auto& id : mSavedJars) out << "jar " << id << "\n";
+        for (const auto& id : mSavedSouls) out << "soul " << id << "\n";
     }
 
     void EaglesAscentGame::SaveHere(int station, bool quiet)
@@ -4355,6 +4476,7 @@ namespace CaucasianEagle
         mSavedGrowth = mGrowth;
         if (mCreaturesOn) mSavedBeaten = mCreatures.MountainBeaten();
         if (mWayside.Laid()) mSavedJars = mWayside.BrokenIds();
+        if (mStanding.Laid()) mSavedSouls = mStanding.TakenIds();
         WriteSave();
         if (quiet) return;
         mSavedMark = 2.5f;
@@ -4367,6 +4489,9 @@ namespace CaucasianEagle
         mGrowth = mSavedGrowth;
         mFormShown = AscentGrowth::Form(mGrowth);
         if (mWayside.Laid()) mWayside.Restore(mSavedJars);
+        // her souls as saved: those she took since wait where they were again, those on their way to her are gone
+        mSoulsFx.ClearGoing(); mSoulsOnWay = 0; mSoulsFull = 0; mSoulsFromSet = false; mSoulsShown = -1;
+        if (mStanding.Laid()) mStanding.Restore(mSavedSouls, mSoulsFx);
         if (mCreaturesOn) { mCreatures.SetMountainCreatures(mCreatureList, mSavedBeaten); mBeatenWritten = mCreatures.MountainBeaten().size(); }
         mMap.Checkpoint = mSavedNest;
     }
@@ -4402,106 +4527,94 @@ namespace CaucasianEagle
         return -1;
     }
 
-    bool EaglesAscentGame::Pressed(int key, bool allowed)
+    // Her souls (0.5.5): see EaglesAscentGame.h. Those she touches are taken and go into her, counted at once (a save made
+    // as they fly keeps them), her bar filling as each reaches her; full a moment, she becomes its element.
+    void EaglesAscentGame::Souls(DoorwaysGameHost& host, float dt, bool alive)
     {
-        if (mTestKey == key) { mTestKey = 0; return true; }
-        return Press(key, allowed);
+        auto& world = host.World; const auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
+        if (!mStanding.Laid()) LaySouls(world);
+        if (!mStanding.Laid()) return;
+        const int element = SoulElement();
+        if (mSoulsShown != element) { mSoulsFx.Restyle(element); mSoulsShown = element; }   // (those standing: of the element she gathers)
+        const float tall = 1 + FormScale * static_cast<float>(AscentGrowth::Form(mGrowth));
+        if (alive && mSoulsFromSet && !mStudio)
+        {   // her body's reach: on foot; in flight (her wings out, her legs trailing); on her horse (its body under her, she
+            // high on it: her feet are its)
+            float reach = .9f, below = .4f, above = 2.1f * tall;
+            if (kit.Riding()) { reach = 1.6f; above = 3.4f; }
+            else if (p.TraversalMode == DoorwaysPlayerTraversalMode::Flight) { reach = 1.3f; below = 1.f; above = 2.f * tall; }
+            for (const int i : mStanding.Touch(mSoulsFrom, p.Position, reach, below, above))
+            {
+                const auto& pl = mStanding.Places()[static_cast<size_t>(i)];
+                if (pl.Key >= 0) mSoulsFx.Take(pl.Key);
+                else mSoulsFx.Release(pl.P, 1, element);   // (not standing yet: out from where it waited)
+                mStanding.Forget(i);
+                if (mGrowth.Gear < 3) { ++mGrowth.Souls; ++mSoulsOnWay; }   // (all three hers: they still come to her, for nothing)
+                Sound::Play("world/charm", .5f, .15f);
+                if (mTrace) Evidence(world, ("soul_taken_" + pl.Id).c_str());
+            }
+        }
+        mSoulsFrom = p.Position; mSoulsFromSet = true;
+        mStanding.Show(mSoulsFx, p.Position, world.MainCamera.Position, element);
+        const auto reached = mSoulsFx.Update(dt, {p.Position.x, p.Position.y + 1.1f * tall, p.Position.z});
+        if (reached.Total > 0)
+        {
+            mSoulsOnWay = (std::max)(0, mSoulsOnWay - reached.Total);
+            Sound::Play("world/crystal", .45f, .12f);
+        }
+        // her bar full a moment: she becomes its element
+        if (alive && mGrowth.Gear < 3 && mGrowth.Souls - mSoulsOnWay >= SoulsPerElement)
+        {
+            if ((mSoulsFull += dt) >= SoulsBecomeAfter) Become(host);
+        }
+        else mSoulsFull = 0;
     }
 
-    void EaglesAscentGame::QuestsOpen()
+    void EaglesAscentGame::LaySouls(const WorldState& world)
     {
-        mQuestsOpen = true; mQuestFlash = 0; mQuestFlashRow = -1; mQuestRow = 0;
-        Sound::PlayUi("ui/open", .6f);
-        const int set = AscentQuests::OpenSet(mGrowth);
-        if (set < 0) return;
-        const auto rows = AscentQuests::Rows(set);
-        for (int r = 0; r < static_cast<int>(rows.size()); ++r)   // (on the first she can take)
-            if (mGrowth.QuestState[rows[static_cast<size_t>(r)]] == AscentQuests::Offered) { mQuestRow = r; break; }
+        if (!world.RuntimeScene || !world.RuntimeScene->Loaded) return;
+        mStanding.Lay(*world.RuntimeScene, mMap);
+        mStanding.Restore(mSavedSouls, mSoulsFx);
+        mSoulsShown = -1; mSoulsFromSet = false;
+        char line[192];
+        std::snprintf(line, sizeof line, "[EAGLES ASCENT] %zu souls stand about the mountain (%d asked), %d of them taken.\n", mStanding.Places().size(), mStanding.Asked,
+                      static_cast<int>(mStanding.Places().size()) - mStanding.Left());
+        OutputDebugStringA(line);
+        if (mTrace) Evidence(world, ("souls_standing_" + std::to_string(mStanding.Places().size())).c_str());
+        LoadMark("the souls standing about laid");
     }
 
-    bool EaglesAscentGame::TakeQuest(int quest)
-    {
-        if (quest < 0 || quest >= AscentQuests::QuestCount()) return false;
-        const auto& q = AscentQuests::QuestAt(quest);
-        const int kind = AscentQuests::Kind(q.Set);
-        if (mGrowth.QuestState[quest] != AscentQuests::Offered || AscentQuests::OpenSet(mGrowth) != q.Set) return false;
-        if (mGrowth.AscentCrystals[kind] < q.Price)
-        {
-            GetNyxaraKit().Notice((L"She has too few " + std::wstring(AscentGrowth::CrystalName(kind)) + L" crystals for it.").c_str(), 2.2f);
-            return false;
-        }
-        mGrowth.AscentCrystals[kind] -= q.Price;
-        mGrowth.QuestState[quest] = AscentQuests::Taken; mGrowth.QuestCount[quest] = 0;
-        mQuestFlash = 1; mQuestFlashRow = mQuestRow;
-        Sound::PlayUi("ui/buy", .9f);
-        return true;
-    }
-
-    void EaglesAscentGame::QuestDone(int quest)
-    {   // (the last of a set: its gear's moment says it, the next frame: GearIfEarned)
-        mGrowth.QuestState[quest] = AscentQuests::Done;
-        mQuestLeaving.Start(quest);   // (its row on the HUD says so and goes; the panel keeps it, as done)
-        const int set = AscentQuests::QuestAt(quest).Set;
-        Notify(L"QUEST DONE", AscentQuests::QuestTitle(quest) + L".   " + std::to_wstring(AscentQuests::DoneOf(mGrowth, set)) + L" of " +
-                              std::to_wstring(AscentQuests::QuestsOf(set)) + L" done.", 4.5f);
-        Sound::Play("world/gift", .7f, 0);
-    }
-
-    void EaglesAscentGame::CountQuests(int kind, int count)
-    {   // (a quest counts only once it is taken: the owner, 2026-11-22)
-        for (int i = 0; i < AscentQuests::QuestCount(); ++i)
-        {
-            const auto& q = AscentQuests::QuestAt(i);
-            if (q.Kind != kind || mGrowth.QuestState[i] != AscentQuests::Taken) continue;
-            mGrowth.QuestCount[i] += count;
-            if (mGrowth.QuestCount[i] >= q.Need) QuestDone(i);
-        }
-    }
-
-    void EaglesAscentGame::ReachNest(int station)
-    {   // the nest it asks, or one above it (she may take it when she is past it already)
-        int reached = 0;
-        for (size_t n = 0; n < mMap.Nests.size(); ++n) if (mMap.Nests[n].Station == station) { reached = static_cast<int>(n) + 1; break; }
-        if (reached <= 0) return;
-        for (int i = 0; i < AscentQuests::QuestCount(); ++i)
-        {
-            const auto& q = AscentQuests::QuestAt(i);
-            if (q.Kind == AscentQuests::Reach && mGrowth.QuestState[i] == AscentQuests::Taken && reached >= q.Need) QuestDone(i);
-        }
-    }
-
-    void EaglesAscentGame::GearIfEarned()
-    {   // her set all done: she wears its gear at once (its moment: the gear's block in Update) and it is saved, with all she
-        // has; if she falls, she wakes at the nest she last saved at, wearing it. The next set is offered.
-        const int set = AscentQuests::OpenSet(mGrowth);
-        if (!AscentQuests::SetDone(mGrowth, set)) return;
-        mGrowth.Gear = set + 1;
+    void EaglesAscentGame::Become(DoorwaysGameHost& host)
+    {   // her bar full: she becomes its element at once (its burst round her here; her gear's look, light and moment the next
+        // frame: ShowGear and the gear's block in Update; SHE BECOMES on the HUD), saved with all she has (if she falls she
+        // wakes at her last nest wearing it); the souls standing about are of the next element from now
+        const int element = SoulElement();
+        mSoulsFx.Become(element, host.World.MainPlayer.Position);
+        mGrowth.Souls -= SoulsPerElement; ++mGrowth.Gear;
+        AscentGrowth::Clamp(mGrowth);
+        mSoulsFull = 0;
         SaveHere(mSavedNest, true);
         Sound::Play("world/bell", .8f, 0);
+        const std::wstring line = mGrowth.Gear >= 3 ? std::wstring(L"Wings, swords and armour, all new; saved. All three are hers.")
+                                                    : std::wstring(L"Wings, swords and armour, all new; saved. Now ") + (mGrowth.Gear == 1 ? L"fire" : L"ice") +
+                                                          L" souls fill her bar.";
+        GetNyxaraKit().Notice(line.c_str(), 6.f);
+        if (mTrace) Evidence(host.World, ("souls_she_becomes_" + std::to_string(element)).c_str());
     }
 
-    void EaglesAscentGame::GiveCrystals(int kind, int count)
-    {
-        if (count <= 0 || kind < 0 || kind >= AscentGrowth::CrystalKinds) return;
-        mGrowth.AscentCrystals[kind] += count;
-        mCrystalFlash[kind] = 1;
-    }
-
-    int EaglesAscentGame::GroupStretch(int group) const
-    {
-        if (group < 0 || group >= static_cast<int>(mMap.Placements.size())) return 1;
-        const auto& pl = mMap.Placements[static_cast<size_t>(group)];
-        return pl.Cave >= 0 ? mMap.StretchHeight(pl.P.y) : mMap.StretchAlong(pl.At);
-    }
-
-    int EaglesAscentGame::HereKind(const XMFLOAT3& at) const
-    {   // on the way or by it: the stretch of the way she is at; away from it (a cave, a ring): by her height, as the jars and
-        // creatures there have it
-        return AscentGrowth::CrystalKindOf(mMap.OffTrail < 25.f ? mMap.StretchAlong(mMap.Along) : mMap.StretchHeight(at.y));
+    void EaglesAscentGame::SoulsHud()
+    {   // (NyxaraHud: the kit writes the rest of her HUD; her bar shows the souls that have reached her)
+        auto& hud = NyxaraHud();
+        hud.VitalsStyle = SoulVitals;
+        hud.SoulElement = std::clamp(mGrowth.Gear, 0, 3);
+        hud.SoulFill = mGrowth.Gear >= 3 ? 1.f : std::clamp(static_cast<float>(mGrowth.Souls - mSoulsOnWay) / static_cast<float>(SoulsPerElement), 0.f, 1.f);
+        for (int e = 0; e < Doorways::NyxaraSouls::Elements; ++e) Doorways::NyxaraSouls::Colours(e, SoulDesign, hud.SoulColours[e]);
+        hud.Potions = mGrowth.Potions; hud.PotionsMost = MaxPotions; hud.PotionKey = PotionKey;
     }
 
     void EaglesAscentGame::Collect(const Wayside::Gain& gain)
-    {
+    {   // what the jars she broke held (0.5.5): her souls, let out to fly into her (counted as they set out), and potions (she
+        // carries MaxPotions: one more is spilt)
         auto& kit = GetNyxaraKit();
         if (gain.Jars > 0)
         {
@@ -4509,47 +4622,35 @@ namespace CaucasianEagle
             Sound::Play("world/chest", .45f, .2f);
             kit.Effect(gain.At, {.75f, .45f, .28f, 1}, 22 * gain.Jars, 3.f, .2f);   // the clay's dust
         }
-        if (gain.Jars > 0) CountQuests(AscentQuests::Jars, gain.Jars);
-        int potions = gain.Potions, crystals = gain.Crystals;
-        int kinds[AscentGrowth::CrystalKinds] = {}, known = 0;
-        for (const auto& [stretch, count] : gain.Stretches) { kinds[AscentGrowth::CrystalKindOf(stretch)] += count; known += count; }
-        while (potions > 0 && mGrowth.Potions + potions > MaxPotions) { --potions; crystals += 1; }   // (she carries five: more is a crystal)
-        kinds[HereKind(gain.At)] += crystals - known;   // (that, and any without a jar's stretch: the kind of where she is)
+        if (gain.Souls > 0)
+        {
+            mSoulsFx.Release(gain.SoulsAt, gain.Souls, SoulElement());
+            if (mGrowth.Gear < 3) { mGrowth.Souls += gain.Souls; mSoulsOnWay += gain.Souls; }
+        }
+        const int potions = std::clamp(MaxPotions - mGrowth.Potions, 0, gain.Potions), spilt = gain.Potions - potions;
         mGrowth.Potions += potions;
-        int most = 0;
-        for (int k = 0; k < AscentGrowth::CrystalKinds; ++k) { GiveCrystals(k, kinds[k]); if (kinds[k] > kinds[most]) most = k; }
-        if (crystals > 0)
-        {
-            const auto t = AscentGrowth::CrystalColour(most);
-            Sound::Play("world/crystal", .8f, .1f);
-            kit.Effect(gain.At, {t.R, t.G, t.B, 1}, 16 + 4 * crystals, 4.f, .22f);
-        }
         if (potions > 0) { Sound::Play("world/gift", .7f, 0); kit.Effect(gain.At, {1.f, .35f, .4f, 1}, 24, 3.5f, .24f); }
-        if (potions > 0 || crystals > 0)
-        {
-            std::wstring what;
-            for (int k = 0; k < AscentGrowth::CrystalKinds; ++k)
-                if (kinds[k] > 0)
-                    what += (what.empty() ? L"" : L"   ") + std::wstring(L"+") + std::to_wstring(kinds[k]) + L" " + AscentGrowth::CrystalName(k) +
-                            (kinds[k] == 1 ? L" crystal" : L" crystals");
-            if (potions > 0) what += (what.empty() ? L"" : L"   ") + std::wstring(L"+") + std::to_wstring(potions) + (potions == 1 ? L" potion" : L" potions");
-            kit.Notice(what.c_str(), 1.8f);
-        }
-        else if (gain.Jars > 0) kit.Notice(gain.Jars == 1 ? L"Empty." : L"Nothing in them.", 1.2f);
+        std::wstring what;
+        if (potions > 0) what = L"+" + std::to_wstring(potions) + (potions == 1 ? L" potion" : L" potions");
+        if (spilt > 0) what += (what.empty() ? L"" : L"   ") + std::wstring(spilt == 1 ? L"a potion spilt: she carries five" : L"potions spilt: she carries five");
+        if (!what.empty()) kit.Notice(what.c_str(), 2.f);
+        else if (gain.Jars > 0 && gain.Souls == 0) kit.Notice(gain.Jars == 1 ? L"Empty." : L"Nothing in them.", 1.2f);
     }
 
     void EaglesAscentGame::NewClimb(DoorwaysGameHost& host)
     {
         mSavedNest = 0; mSavedBeaten.clear(); mReached = 0;
-        mSavedGrowth = {}; mGrowth = {}; mFormShown = 0; mSavedJars.clear();
+        mSavedGrowth = {}; mGrowth = {}; mFormShown = 0; mSavedJars.clear(); mSavedSouls.clear();
         if (mWayside.Laid()) mWayside.Restore({});
+        mSoulsFx.ClearGoing(); mSoulsOnWay = 0; mSoulsFull = 0; mSoulsFromSet = false; mSoulsShown = -1;
+        if (mStanding.Laid()) mStanding.Restore({}, mSoulsFx);
         std::error_code ignored;
         if (!GameSession().Unattended || mSaveTest) std::filesystem::remove(mSavePath, ignored);
         if (mCreaturesOn) mCreatures.SetMountainCreatures(mCreatureList, {});
         mBeatenWritten = 0;
         mMap.Checkpoint = 0;
         mMap.Visit(host, 0);
-        Notify(L"A NEW CLIMB", L"From the shore. Her save is forgotten: her growth, the creatures she beat, the jars.", 4);
+        Notify(L"A NEW CLIMB", L"From the shore. Her save is forgotten: her growth, the creatures she beat, the jars, the souls.", 4);
     }
 
     // An Eagle Nest (the owner, 2026-11-19: "place something like Eagle Nest that will be save spots for nyxara"): the

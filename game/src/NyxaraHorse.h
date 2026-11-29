@@ -155,7 +155,8 @@ namespace Doorways
         // path", and a stable at each ring's ends "where we take and deliver horses"). Off unless SetRing is called (the
         // Character Lab's horses are as they were). A ring's horse waits by a stable's door; G on it, then it is ridden
         // where she will, on its ring's way or off it, down the mountain too (2026-11-28), but no further than its stables at
-        // the ring's ends; at a brink it stops unless it leaps; a leap asked with a gap of its way ahead is aimed over it.
+        // the ring's ends; over a brink it goes, and falls (2026-11-29, the owner: "it should fall if where crossed the
+        // edges"; before, it stopped at a brink unless it leapt); a leap asked with a gap of its way ahead is aimed over it.
         // G by either stable leaves it there; left anywhere else it waits there. It waits at whichever end she comes to;
         // she fallen, at the stable it was taken from (Home).
         struct Stable
@@ -210,7 +211,7 @@ namespace Doorways
             int Near = 0;                         // its line's point before the horse (searched round the last)
             float Left = -1;                      // s since she left it out on its ring
             float AlongNow = 0, AsideNow = 0;
-            bool Placed = false, Refused = false;
+            bool Placed = false;
         };
         RingWay* RingFor(int kind);
         const RingWay* RingFor(int kind) const;
@@ -231,6 +232,8 @@ namespace Doorways
         int mKind = 0, mWay = 0, mRidden = -1;
         Ride mRide = Ride::None;
         float mRideTime = 0;                      // s into getting on or down
+        float mAirTop = -1e9f, mAirStill = 0;     // ridden off its feet: the highest it has been since it left the ground; s held still
+        bool CannotCarry(const WorldState& world) const;   // falling far, or held off its feet: G gets her off it at once
         DirectX::XMFLOAT3 mFrom{}, mTo{};         // where she goes from and to as she gets on or down (her place)
         float mFromYaw = 0;
         float mCamLift = 0, mFollowWas = -1;

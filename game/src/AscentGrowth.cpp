@@ -1,6 +1,5 @@
 #include "AscentGrowth.h"
 
-#include "AscentQuests.h"
 #include "GameConstants.h"
 #include "GameUi.h"
 #include "NyxaraLooks.h"
@@ -44,7 +43,7 @@ namespace CaucasianEagle::AscentGrowth
 
     const wchar_t* GearEarned(int gear)
     {
-        static const wchar_t* const words[GearCount] = {L"", L"Earned with her first three quests.", L"Earned with six more quests.", L"Earned with her last nine quests."};
+        static const wchar_t* const words[GearCount] = {L"", L"Hers with 120 wind souls.", L"Hers with 120 fire souls.", L"Hers with 120 ice souls."};
         return words[Clamped(gear)];
     }
 
@@ -112,65 +111,32 @@ namespace CaucasianEagle::AscentGrowth
         }
     }
 
-    int CrystalKindOf(int stretch)
-    {   // stretch k: on the way to nest k
-        return stretch <= CrystalNests[0] ? WindCrystal : stretch <= CrystalNests[1] ? FireCrystal : IceCrystal;
-    }
-
-    const wchar_t* CrystalName(int kind)
-    {
-        static const wchar_t* const names[CrystalKinds] = {L"wind", L"fire", L"ice"};
-        return names[std::clamp(kind, 0, CrystalKinds - 1)];
-    }
-
-    const char* CrystalId(int kind)
-    {
-        static const char* const ids[CrystalKinds] = {"wind", "fire", "ice"};
-        return ids[std::clamp(kind, 0, CrystalKinds - 1)];
-    }
-
-    const wchar_t* CrystalFor(int kind)
-    {
-        static const wchar_t* const words[CrystalKinds] = {L"for the Highlands", L"for Amirani's fire", L"for Moonlit"};
-        return words[std::clamp(kind, 0, CrystalKinds - 1)];
-    }
-
-    Tint CrystalColour(int kind)
-    {
-        switch (kind)
-        {
-        case WindCrystal: return {.62f, 1.f, .76f};    // jade, as wind over the grass
-        case FireCrystal: return {1.f, .52f, .18f};
-        default: return {.50f, .80f, 1.f};             // ice
-        }
-    }
-
-    int AllCrystals(const Growth::State& s) { return s.AscentCrystals[0] + s.AscentCrystals[1] + s.AscentCrystals[2]; }
-
     void Clamp(Growth::State& s)
     {
-        s.Crystals = (std::max)(0, s.Crystals);
-        for (int& c : s.AscentCrystals) c = (std::max)(0, c);
+        s.Crystals = 0;   // (the road's; none on the Ascent)
         s.Potions = std::clamp(s.Potions, 0, MaxPotions);
         s.Gear = Clamped(s.Gear);
+        s.Souls = s.Gear >= GearCount - 1 ? 0 : std::clamp(s.Souls, 0, 3 * SoulsPerElement);   // (all three hers: none to gather)
         for (int i = 0; i < Growth::RowCount; ++i) s.Level[i] = 0;
         for (int i = 0; i < ItemCount; ++i) s.Look[i] = 0;
-        AscentQuests::Clamp(s);
     }
 
     // Two panels, left and right, so that Nyxara stays in view between them: on the left her gear (its name, its three
-    // things, what it gives) and the three gears in their order with her quests for the next, hers lit; on the right her crystals and what
-    // she carries.
+    // things, what it gives) and the three gears in their order, the next with her bar for it, hers lit; on the right her
+    // souls (no numbers: her bar, as on the HUD; the owner, 2026-11-29: "instead of number counting souls i want her to
+    // have a loading bar") and what she carries.
     void Draw(Ui& ui, const View& v)
     {
         if (v.Fade <= 0) return;
         using namespace Palette;
         const float S = ui.S, W = ui.W, a = v.Fade;
-        constexpr float Margin = 22, Top = 176, LeftWidth = 404, RightWidth = 336, LeftHeight = 462, RightHeight = 252, Pad = 14;
+        constexpr float Margin = 22, Top = 176, LeftWidth = 404, RightWidth = 336, LeftHeight = 462, RightHeight = 272, Pad = 14;
         constexpr float Tiny = 1.55f, Small = 1.9f, Name = 2.4f;
         const Growth::State& s = v.Now;
         const int gear = Clamped(s.Gear);
         const auto colour = [](int g) { const Tint t = GearColour(g); return Color{t.R, t.G, t.B, 1}; };
+        const auto soulColour = [&](int element) { const float* c = v.SoulColour[std::clamp(element, 0, 2)]; return Color{c[0], c[1], c[2], 1}; };
+        const float fill = std::clamp(v.SoulFill, 0.f, 1.f);
         const auto frame = [&](float x, float y, float w, float h, float line, Color c)
         {
             ui.Rect(x, y, w, line, c); ui.Rect(x, y + h - line, w, line, c);
@@ -214,44 +180,51 @@ namespace CaucasianEagle::AscentGrowth
             total(L"Her flight", Seconds(gear) + L" seconds");
 
             cy += 6 * S;
-            ui.Spaced(L"HER GEARS, BY HER QUESTS (TAB)", x + Pad * S, cy, Tiny * S, 3 * S, Gold.Fade(a));
+            ui.Spaced(L"HER GEARS, BY HER SOULS", x + Pad * S, cy, Tiny * S, 3 * S, Gold.Fade(a));
             cy += ui.Height(Tiny * S) + 6 * S;
+            static const wchar_t* const by[GearCount] = {L"", L"wind souls", L"fire souls", L"ice souls"};
             for (int g = 1; g < GearCount; ++g)
-            {   // each gear, in order: hers and those before, earned; the next, how far her quests for it are; the last
+            {   // each gear, in order: hers and those before; the next, her bar for it; the last
                 const bool has = g <= gear, next = g == gear + 1;
                 const float icon = 15 * S, cx = x + Pad * S + icon * .5f, my = cy + ui.Height(Tiny * S) * .5f;
                 if (g == gear) frame(cx - icon * .66f, my - icon * .66f, icon * 1.32f, icon * 1.32f, 1.5f * S, colour(g).Fade(a * (.7f + .3f * std::sin(ui.Time * 4))));
                 ui.Icon(HudArt::Diamond, cx, my, icon * .8f, (has ? colour(g) : Faint).Fade(a));
                 ui.Text(GearTitle(g), x + Pad * S + icon + 8 * S, cy, Tiny * S, (has ? colour(g) : next ? Ink : Faint).Fade(a));
-                const std::wstring count = std::to_wstring(AscentQuests::QuestsOf(g - 1));
-                const std::wstring done = std::to_wstring(AscentQuests::DoneOf(s, g - 1)) + L" of " + count + L" quests done";
-                ui.RightAligned(has ? std::wstring(L"earned") : next ? done : count + L" quests, after", right, cy, Tiny * S, (has ? Dim : next ? GoldLight : Faint).Fade(a));
+                if (next)
+                {   // (her bar for it, as the HUD's)
+                    const float bw = 96 * S;
+                    ui.Bar(right - bw, my - 3 * S, bw, 6 * S, fill, soulColour(g - 1).Fade(a), 0, true);
+                }
+                else ui.RightAligned(has ? std::wstring(L"hers") : std::wstring(by[g]) + L", after", right, cy, Tiny * S, (has ? Dim : Faint).Fade(a));
                 cy += line;
             }
         }
 
-        // ---- right: crystals and what she carries
+        // ---- right: her souls and what she carries
         {
             const float w = RightWidth * S, x = W - Margin * S - w, y = Top * S, right = x + w - Pad * S;
             ui.Nine(HudArt::Panel, x, y, w, RightHeight * S, White.Fade(a));
-            ui.Spaced(L"CRYSTALS", x + Pad * S, y + 11 * S, Tiny * S, 3 * S, Gold.Fade(a));
+            ui.Spaced(L"HER SOULS", x + Pad * S, y + 11 * S, Tiny * S, 3 * S, Gold.Fade(a));
             const float line = ui.Height(Tiny * S) + 6 * S;
             float cy = y + 30 * S;
-            for (int kind = 0; kind < CrystalKinds; ++kind)
-            {   // each kind: how many, and the gear whose quests it buys; the kind of where she is marked
-                const Tint t = CrystalColour(kind);
-                const Color c{t.R, t.G, t.B, 1};
+            static const wchar_t* const names[3] = {L"Wind", L"Fire", L"Ice"};
+            for (int element = 0; element < 3; ++element)
+            {   // each element: hers, gathered now (her bar), or after; the one she gathers marked
+                const Color c = soulColour(element);
                 const float rowH = ui.Height(Small * S) + 6 * S, my = cy + rowH * .5f;
-                if (kind == v.HereKind) ui.Rect(x + 6 * S, cy, w - 12 * S, rowH, c.Fade(a * .10f));
-                ui.Icon(HudArt::IconCrystal, x + Pad * S + 10 * S, my, 20 * S, c.Fade(a));
-                ui.Text(std::to_wstring(s.AscentCrystals[kind]), x + Pad * S + 26 * S, cy + 3 * S, Small * S, Ink.Fade(a));
-                std::wstring name = CrystalName(kind); name[0] = static_cast<wchar_t>(std::towupper(name[0]));
-                ui.Text(name, x + Pad * S + 78 * S, cy + 3 * S + (ui.Height(Small * S) - ui.Height(Tiny * S)) * .5f, Tiny * S, c.Fade(a));
-                ui.RightAligned(CrystalFor(kind), right, cy + 3 * S + (ui.Height(Small * S) - ui.Height(Tiny * S)) * .5f, Tiny * S, Dim.Fade(a));
+                const bool hers = element < gear, now = element == gear;
+                if (now) ui.Rect(x + 6 * S, cy, w - 12 * S, rowH, c.Fade(a * .10f));
+                ui.Icon(HudArt::Diamond, x + Pad * S + 10 * S, my, 14 * S, (hers || now ? c : Faint).Fade(a));
+                ui.Text(names[element], x + Pad * S + 26 * S, cy + 3 * S, Small * S, (hers || now ? Ink : Faint).Fade(a));
+                const float bx = x + Pad * S + 92 * S, bw = right - bx;
+                if (now) ui.Bar(bx, my - 4 * S, bw, 8 * S, fill, c.Fade(a), 0, true);
+                else ui.RightAligned(hers ? std::wstring(L"hers: ") + GearTitle(element + 1) : std::wstring(L"after"), right,
+                                     cy + 3 * S + (ui.Height(Small * S) - ui.Height(Tiny * S)) * .5f, Tiny * S, (hers ? c : Faint).Fade(a));
                 cy += rowH + 2 * S;
             }
             cy += 4 * S;
-            cy = ui.Paragraph(std::wstring(L"Here creatures and clay jars leave ") + CrystalName(v.HereKind) + L" crystals.",
+            cy = ui.Paragraph(gear >= GearCount - 1 ? L"All three are hers."
+                                                    : L"They wait on the towers' tops, on the rings and in the cliff cities; a few are in the clay jars. She takes one by touching it.",
                               x + Pad * S, cy, Tiny * S, w - 2 * Pad * S, 1 * S, Dim.Fade(a)) + 10 * S;
 
             ui.Spaced(L"SHE CARRIES", x + Pad * S, cy, Tiny * S, 3 * S, Gold.Fade(a));
@@ -268,7 +241,7 @@ namespace CaucasianEagle::AscentGrowth
             };
             carried(HudArt::IconPotion, Red, std::to_wstring(s.Potions) + L" of " + std::to_wstring(MaxPotions) + L" potions",
                     std::wstring(Ui::KeyLabel(L"Z", 'Z')) + L" drinks one: +" + std::to_wstring(v.PotionHeal));
-            carried(HudArt::IconPotion, Faint, L"Clay jars", L"crystals, potions: break them");
+            carried(HudArt::IconPotion, Faint, L"Clay jars", L"potions, souls: break them");
             carried(HudArt::IconWings, Moon, L"Eagle Nests", v.AtNest ? L"H saves here" : L"H saves there");
         }
 

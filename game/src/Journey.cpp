@@ -2037,7 +2037,6 @@ namespace CaucasianEagle
     }
 
     float Journey::KindHeight(int kind) { return kind >= 0 && kind < KindCount ? Kinds[kind].Height : 0.f; }
-    int Journey::KindCrystals(int kind) { return kind >= 0 && kind < KindCount ? (Kinds[kind].Boss ? AscentBossCrystals : std::max(1, Kinds[kind].Cost)) : 0; }
     const wchar_t* Journey::KindTitle(int kind) { return kind >= 0 && kind < KindCount ? Kinds[kind].Name : L""; }
 
     bool Journey::InitializeMountain(Renderer& renderer, std::string& error)
@@ -2413,6 +2412,29 @@ namespace CaucasianEagle
             const int slot = mMountainStates[c].Slot;
             if (slot < 0 || mMonsters[slot].Dying) continue;
             enemies[slot].Health = 0; enemies[slot].Alive = false;
+        }
+    }
+
+    void Journey::MountainHome(int group)
+    {   // (the creatures' tour, before it puts her by a group: one awake and calm since an earlier stop stands at its place
+        // again, as it woke there. A group wakes within 110 m, so the tour often comes to one already awake; way-4500's
+        // Kaji, which walks a stretch of the way, woke two stops earlier and was by then 12 m up it and walking on: 26 m
+        // and more from where the tour put her, out of its sight (22.6 m), the slope under it 3 m over its place. The
+        // tour took that for off its ground, never roused and never came (2026-11-29; its records of 0.5.0, 0.5.2 and
+        // 0.5.3 flag the same Kaji, techplan/08-testing.md); in play it sees her as she comes within its sight.)
+        if (group < 0 || group >= static_cast<int>(mMountainGroups.size())) return;
+        auto& enemies = GetNyxaraKit().Enemies();
+        for (const int c : mMountainGroups[group])
+        {
+            const int slot = mMountainStates[c].Slot;
+            if (slot < 0 || mMonsters[slot].Dying || mMonsters[slot].Calm == 0) continue;   // (asleep, or fighting: as it is)
+            const auto& mc = mMountainCreatures[c];
+            auto& m = mMonsters[slot]; auto& e = enemies[slot];
+            m.Calm = 1;
+            m.Index = NearestOn(mc.Home.x, mc.Home.z, m.First, m.Last);
+            m.Walk = mc.At; m.WalkWay = c % 2 ? 1.f : -1.f;
+            m.Ground = MountainGroundAt(mc.Home.x, mc.Home.z, mc.Home.y + .5f);
+            e.Pos = {mc.Home.x, m.Ground + 1.3f, mc.Home.z}; e.Anchor = e.Pos; e.Yaw = mc.Yaw;
         }
     }
 

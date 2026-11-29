@@ -449,11 +449,31 @@ None of these has been tuned by play.
 | Name | Value | Unit | What it does | Def | Kind | Note |
 |---|---|---|---|---|---|---|
 | `AscentFlightSeconds` | 10, 15, 20, 30 | s | How long her wings carried her at wing tier 0 to 3 (0.5 to 0.5.1; since 0.5.2 `AscentLevelFlightSeconds`) | `GameConstants.h` | code | The owner's numbers; `NyxaraKit::SetFlightSeconds` |
-| Jar groups | every 30 to 50 | m | Along every road (way, caves, rings), 3 to 5 jars a group | `Wayside.cpp` (`JarStepLeast`, `JarStepMore`) | code | |
-| Jar contents | 8 % a potion; crystals: each stretch's share (the map's `level` lines), one or two a jar | | What a jar holds, from a hash of its id | `Wayside.cpp` (`Lay`) | code | 0.5 to 0.5.1: 30 % a crystal or two, about 1,450; since 0.5.2 307 crystals (175 beside the way, 132 off it) and about 300 potions |
+| Jar groups | every 30 to 50 | m | Along every road (way, caves, rings), 3 to 5 jars a group | `Wayside.cpp` (`JarStepLeast`, `JarStepMore`) | code | Since 0.5.5 `JarGroups` (720) of the 1,015 laid kept, evenly |
+| Jar contents | 8 % a potion; crystals: each stretch's share (the map's `level` lines), one or two a jar (until 0.5.4; since 0.5.5 `JarSouls`, `JarPotions`) | | What a jar holds, from a hash of its id | `Wayside.cpp` (`Lay`) | code | 0.5 to 0.5.1: 30 % a crystal or two, about 1,450; since 0.5.2 307 crystals (175 beside the way, 132 off it) and about 300 potions |
 | `PlaceCrystals` | 8 | crystals | A place beside the road found (the road) | `GameConstants.h` | code | The Ascent's hidden places, which paid it too, were taken away on 2026-11-21 |
-| `AscentBossCrystals` / a creature's `Cost` | 25 / 1 to 10 | crystals | What a beaten creature leaves on the mountain | `GameConstants.h`, `Journey.cpp` (`KindCrystals`) | code | 60 (`BossCrystals`, still the road's) until 0.5.2 |
-| A potion over five | 1 | crystal | A potion found with five carried | `EaglesAscentGame::Collect` | code | |
+| `AscentBossCrystals` / a creature's `Cost` | 25 / 1 to 10 | crystals | What a beaten creature left on the mountain (gone in 0.5.5: they leave nothing) | `GameConstants.h`, `Journey.cpp` (`KindCrystals`) | code | 60 (`BossCrystals`, still the road's) until 0.5.2 |
+| A potion over five | 1 | crystal | A potion found with five carried (since 0.5.5 spilt) | `EaglesAscentGame::Collect` | code | |
+
+## The Eagle's Ascent 0.5.5: her souls (2026-11-29)
+
+| Name | Value | Unit | What it sets | Where | Kind | Why |
+|---|---|---|---|---|---|---|
+| `SoulsPerElement` | 120 | souls | Her bar for each element: 120 wind make her THE HIGHLANDS, 120 fire AMIRANI'S FIRE, 120 ice MOONLIT | `GameConstants.h` | code | The owner: "make 120 souls for each element" |
+| `JarGroups` | 720 | groups | The clay jars' groups kept of the 1,015 laid | `GameConstants.h` | code | The owner: "decrease the groups of jars down to 720" |
+| `JarSouls` | 165 | souls | In the jars: 1, 2 or 3 in one jar of a group, a group in every 5 to 7 | `GameConstants.h`, `Wayside.cpp` | code | The owner's |
+| `JarPotions` | 329 | potions | In the jars, as many as 0.5.4's held | `GameConstants.h` | code | The owner: "keep the potions same amount" |
+| `TowerSouls` | 5 | souls | On every tower's top (33 towers: 165) | `GameConstants.h` | code | The owner's |
+| `RingSouls` | 45, 30, 15 | souls | Along the first, second and third ring | `GameConstants.h` | code | The owner's |
+| `CitySouls` | 30 | souls | In each cliff city (3) | `GameConstants.h` | code | The owner's |
+| `SoulsInAll` | 510 | souls | All of them: the ledger checks the map's add up to it | `GameConstants.h` | code | |
+| `SoulDesign` | 2 | | The third of each element: SKY SERPENT, CINDER SWARM, MOON WISP | `GameConstants.h` | code | The owner's choice in the Character Lab |
+| `SoulVitals` | 2 | | Her bars: RINGS (`NyxaraHudState::VitalsStyle`) | `GameConstants.h` | code | The owner: "bar second is choosen" |
+| `SoulsBecomeAfter` | 0.9 | s | Her bar full that long before she becomes its element | `GameConstants.h` | code | As in the lab |
+| `AscentSouls::Hover` | 1.15 | m | A standing soul over the ground | `AscentSouls.h` | code | |
+| Her reach | 0.9 (1.3 flying, 1.6 on a horse) | m | How near a standing soul she must come (swept from one frame to the next) | `EaglesAscentGame::Souls` | code | |
+| Standing, far glow | 70 (85 to go), 450 | m | Within 70 m a soul stands, drawn whole; further, a small glow to 450 m | `AscentSouls.cpp` | code | |
+| On a tower's top | 0.9, down to 0.45 on a small top | m | The least between two | `AscentSouls.cpp` (`TowerApart`) | code | The fire towers' tops are 3 to 4 m2 |
 
 ## The Eagle's Ascent 0.5.3: her gears and quests (2026-11-22)
 
@@ -463,8 +483,8 @@ None of these has been tuned by play.
 | `GearDamage` | 1, 1.6, 2.3, 3.2 | x | Her blows | `GameConstants.h` | code | The last as strong as 0.5.2's level 9 with her form |
 | `GearTaken` | 1, 0.8, 0.6, 0.3 | x | Blows she takes | `GameConstants.h` | code | The same |
 | `GearAttackPace` | 0.5 | x | Her attacks and skills in the game (the Character Lab's trial pace) | `GameConstants.h` | code | The owner: "effects and half speed" |
-| `CrystalNests` | 3, 6 | nest | Where wind crystals end and fire end (ice beyond) | `GameConstants.h` | code | Ledger: wind 130, fire 297, ice 545 |
-| Quests | 3, 6, 9; prices 38, 131, 182 crystals a set | | Her quests, a set a time | `AscentQuests.cpp` | code | A first set, to be chosen again with the owner |
+| `CrystalNests` | 3, 6 | nest | Where wind crystals ended and fire ended (ice beyond); gone in 0.5.5 | `GameConstants.h` | code | Ledger: wind 130, fire 297, ice 545 |
+| Quests | 3, 6, 9; prices 38, 131, 182 crystals a set | | Her quests, a set a time; gone in 0.5.5 | `AscentQuests.cpp` (removed) | code | |
 | `CameraMaxPitch` | 1.05 | rad | Highest look-up (was 0.45) | `GameConstants.h` | code | The owner: "look up all up" |
 | `CameraLookUpNear`, `CameraLookUpKeep`, `CameraLookUpClear`, `CameraLookUpSide` | 1.7, 0.2, 0.35, 0.6 | m, rad, m, m | The camera coming in close and low as she looks up | `GameConstants.h` | code | The owner: "it should bring camera to nyxara closer" |
 | `CameraPivotSmoothing`, `CameraLiftUnder` | 0.12, 3.5 | s, m | Stairs glide; the camera rises over ground behind her | `GameConstants.h` | code | |

@@ -18,6 +18,11 @@ to 70 % of what a level of all three costs at the next on the way, the rest in t
 now stand every 150 to 400 m (`level` and `around` lines; the crystals' ledger is printed, and the game checks it:
 CAUCASIAN_EAGLE_DEMO=8).
 
+Since 0.5.5 (2026-11-29) she grows by her souls: no crystals, no levels, and the creatures give nothing. The groups around
+the way and the level lines (still read by the game, used by nothing) stay as the crystals' ledger set them in 0.5.3
+(KEPT_AROUND, KEPT_LEVELS); only the groups in the caves are worked out anew each time, as the map numbers its caves (see
+KEPT_AROUND). tools/map-to-game.ps1 runs this each time it copies a map into the game.
+
 Everything is worked out from the map's own data (its trail every 4 m, stations, wing stretches and caves), the same every
 time. To move a place or change who is there, add a line to HAND by its id and run this again. The game reads the file
 the next time it starts (EaglesAscent::LoadCreatures); nothing else needs building.
@@ -108,7 +113,45 @@ HAND = {
     # out at 466 m, is no longer level 3 m round it (the land drops 4 m there, which the land's coarse 6 m cell had passed
     # off as level); from 402 m to 557 m it has no other, and farther up, at 730 m, it left around-0922 none)
     "around-0522": {"skip": True},
+    # (and one beside a cave that has a group since 0.5.5, 2026-11-29: the map's cave beside the way at 3,950 m along it
+    # (cave-14, two Almasty; the map of 0.5.4 brought it), 58 m from where way-3900 stands. Every place around-3974 could
+    # stand is within 100 m of that group, its three and those two more than the three alive at once, and the game placed
+    # it nowhere (the souls' ledger: around_not_placed_1). As with around-4374, the cave's group stays. Before the caves'
+    # groups were in their own caves again it stood 44 m from way-3900, woke first from below the cliff and held the three
+    # places: way-3900 never woke as she came up to it, the creatures' tour of that day.)
+    "around-3974": {"skip": True},
 }
+
+# The groups around the way, and the level lines, as they were in 0.5.3 (2026-11-25), when the crystals' ledger (economy)
+# set them; the creatures' tours since have stood by them (2026-11-29: every one woke and was beaten; one of the 16 is
+# skipped since, see HAND's around-3974). Since
+# 0.5.5 there are no crystals, and without these the ledger would set them again from the caves' groups' crystals: those
+# changed when the map's caves did, and with them their number (22) and their places. The caves' groups are worked out
+# anew each time: the file names each one's cave by its number among the map's cave records, and 0.5.4's map (its cities
+# cut into the cliffs, its back widened) had them in another order, 94 for 89, while the file was not written again: every
+# cave's group had another cave's line, and none woke as she came (the creatures' tour, 2026-11-29). Empty: the ledger.
+KEPT_AROUND = [   # id, fixed or patrol, m along the way, side (1 her right going up, -1 her left), kinds
+    ("around-0922", "fixed", 922.0, 1, ["kudiani", "kudiani"]),
+    ("around-1860", "fixed", 1860.0, 1, ["almasty", "almasty"]),
+    ("around-2048", "fixed", 2048.0, -1, ["chinka", "chinka"]),
+    ("around-2320", "fixed", 2320.0, -1, ["kudiani", "kudiani"]),
+    ("around-2662", "fixed", 2662.0, -1, ["ochokochi", "ochokochi", "kudiani"]),
+    ("around-2930", "fixed", 2930.0, -1, ["almasty", "almasty"]),
+    ("around-3234", "fixed", 3234.0, -1, ["almasty", "almasty"]),
+    ("around-3634", "fixed", 3634.0, 1, ["kaji"]),
+    ("around-3974", "fixed", 3974.0, 1, ["ochokochi", "ochokochi", "ali"]),
+    ("around-4772", "fixed", 4772.0, 1, ["uaig", "almasty"]),
+    ("around-5148", "fixed", 5148.0, -1, ["kaji", "kaji"]),
+    ("around-5842", "fixed", 5842.0, 1, ["uaig"]),
+    ("around-6090", "fixed", 6090.0, 1, ["kaji", "kudiani"]),
+    ("around-6342", "fixed", 6342.0, -1, ["devi", "uaig"]),
+    ("around-6608", "fixed", 6608.0, 1, ["kaji"]),
+    ("around-7072", "fixed", 7072.0, 1, ["uaig"]),
+]
+KEPT_LEVELS = [   # level, price, way jars, side jars (the game reads them, and uses them for nothing since 0.5.5)
+    (1, 8, 10, 0), (2, 14, 11, 11), (3, 21, 6, 22), (4, 27, 4, 10), (5, 33, 30, 8), (6, 39, 7, 16), (7, 46, 25, 9),
+    (8, 52, 20, 16), (9, 58, 62, 43),
+]
 
 # Where each Eagle Nest stands beside the way at its station: station -> (m to the right of the way, m along it, the
 # ground's height there). Measured by the game itself (2026-11-20, the creatures' tour, CAUCASIAN_EAGLE_DEMO=3, its
@@ -419,8 +462,8 @@ def write(path, nests, bosses, groups, caves, around, levels):
         f.write("#   (<cave>: its number among the map's cave records; at, lo, hi: m along its line from its first point)\n")
         f.write("# around <id> <fixed|patrol> <along> <side> <count> <kind>...   (a group around the way, at m along it, off it\n")
         f.write("#   to its side: 1 its right going up, -1 its left; the game finds its place there on ground she can walk to)\n")
-        f.write("# level <n> <price> <way jars> <side jars>   (her growth: the price of level n of her wings, swords or armour, at an\n")
-        f.write("#   Eagle Nest; and the crystals the clay jars hold on the way to nest n: those beside the way, and those off it)\n")
+        f.write("# level <n> <price> <way jars> <side jars>   (0.5.2's levels and 0.5.3's crystals: the price of level n of her wings,\n")
+        f.write("#   swords or armour, and the crystals the jars held on the way to nest n; kept as they were, unused since 0.5.5)\n")
         for lv in levels:
             f.write("level %d %d %d %d\n" % (lv["level"], lv["price"], lv["way_jars"], lv["side_jars"]))
         for n in nests:
@@ -582,12 +625,20 @@ def main():
     a = ap.parse_args()
     m = read_map(a.map)
     nests, bosses, groups, caves, way = place(m)
-    around, levels, ledger = economy(m, way, nests, bosses, groups, caves)
+    if KEPT_AROUND:   # (since 0.5.5: see KEPT_AROUND)
+        around = [{"id": gid, "keep": keep, "along": s, "side": side, "kinds": list(kinds), "leg": way.leg(s, m["stations"]),
+                   "stretch": stretch_along(s, nests), "skip": False} for gid, keep, s, side, kinds in KEPT_AROUND
+                  if not HAND.get(gid, {}).get("skip")]
+        levels = [{"level": n, "price": p, "way_jars": w, "side_jars": j} for n, p, w, j in KEPT_LEVELS]
+        ledger = []
+    else:
+        around, levels, ledger = economy(m, way, nests, bosses, groups, caves)
     write(a.out, nests, bosses, groups, caves, around, levels)
     alive = sum(len(g["kinds"]) for g in groups + caves + around)
     print("%d nests, %d bosses, %d groups on the way, %d in caves, %d around the way, %d creatures -> %s" % (
         len(nests), len(bosses), len(groups), len(caves), len(around), alive, a.out))
-    print("level price | way: creatures bosses jars = main | off it: caves around(groups) jars = side | the way's part")
+    if ledger:
+        print("level price | way: creatures bosses jars = main | off it: caves around(groups) jars = side | the way's part")
     for r in ledger:
         main = r["way_creatures"] + r["bosses"] + r["way_jars"]
         side = r["caves"] + r["around"] + r["side_jars"]

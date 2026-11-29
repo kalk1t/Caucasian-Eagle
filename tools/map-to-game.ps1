@@ -45,6 +45,12 @@ if ($As -eq 'EaglesAscent') {   # the detailed map's picture (Tab) made anew fro
     # update map the current map view M are also updated"): art/map/build_ascent_map.py, its land, paint, trees, cities
     & python (Join-Path $repo 'art\map\build_ascent_map.py')
     if ($LASTEXITCODE -ne 0) { throw "The detailed map's picture failed (art\map\build_ascent_map.py: $LASTEXITCODE)" }
+    # and its creatures file written anew from it (art/map/ascent_creatures.py): the file names each cave's group's cave by
+    # its number among the map's cave records, and 0.5.4's map had them in another order without it written again: every
+    # cave's group had another cave's line, and none woke (the creatures' tour, 2026-11-29). The groups around the way and
+    # the level lines stay as they are (the script's KEPT_AROUND and KEPT_LEVELS); the souls' ledger checks the caves'.
+    & python (Join-Path $repo 'art\map\ascent_creatures.py')
+    if ($LASTEXITCODE -ne 0) { throw "The creatures file failed (art\map\ascent_creatures.py: $LASTEXITCODE)" }
 }
 $size = (Get-ChildItem -LiteralPath (Join-Path $to 'Compiled') -Recurse -File | Where-Object { $_.FullName -match [regex]::Escape($Scene) } | Measure-Object Length -Sum).Sum
 Write-Host ("Copied $Map ($Scene) into game\assets: {0:N0} MB compiled, data file Maps\$As.txt" -f ($size / 1MB))

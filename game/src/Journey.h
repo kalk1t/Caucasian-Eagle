@@ -97,7 +97,6 @@ namespace CaucasianEagle
         static constexpr int MountainMostAlive = 3;   // the owner (2026-11-19): "at the same time you may only spawn 3 monsters"
         static int KindByName(const std::string& name);                    // "chinka" .. "devi", "gveleshapi", "giant", "devi_lord", "eagle"; -1
         static float KindHeight(int kind);
-        static int KindCrystals(int kind);   // what one leaves her (the Eagle's Ascent): a boss AscentBossCrystals, else its Cost
         // the Eagle's Ascent: her growth there, what it does to the blows she takes (AscentGrowth::DamageTaken)
         void SetMountainTaken(float taken) { mMountainTaken = taken; }
         // the Eagle's court (the Eagle's Ascent): its middle and how far it reaches, and what it keeps off (Amirani,
@@ -119,11 +118,12 @@ namespace CaucasianEagle
         // What happened this update that the game tells her: a boss rose ("THE GIANT", a line), a boss is beaten.
         struct MountainNews { std::wstring Title, Line; bool Beaten = false; };
         std::vector<MountainNews> TakeMountainNews() { auto news = std::move(mMountainNews); mMountainNews.clear(); return news; }
-        // tests (EaglesAscentGame's creatures' tour, CAUCASIAN_EAGLE_DEMO=3): the creatures awake, and a group's awake
-        // creatures falling as if she had beaten them
+        // tests (EaglesAscentGame's creatures' tour, CAUCASIAN_EAGLE_DEMO=3): the creatures awake, a group's awake
+        // creatures falling as if she had beaten them, and a calm group back at its place as it woke there
         struct MountainLook { std::string Id; int Group = 0, Kind = 0, Calm = 0; bool Dying = false; DirectX::XMFLOAT3 Pos{}, Home{}; float Ground = 0, Health = 1; int Slot = -1; };
         std::vector<MountainLook> MountainLooks() const;
         void MountainStrike(int group);
+        void MountainHome(int group);
         // what the creatures did ("woke way-1200.0", "roused ..", "lost_her ..", "home ..", "sleep_far ..",
         // "sleep_giving_way ..", "beaten ..", "gone .."), kept only while tracing (the evidence file)
         void SetMountainTracing(bool on) { mMountainTracing = on; }

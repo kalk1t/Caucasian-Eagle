@@ -16,11 +16,14 @@ if (-not (Test-Path $exe)) { throw "Not staged: $exe (tools\build.ps1)" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 Get-ChildItem $Out -File -ErrorAction SilentlyContinue | Remove-Item -Force
 $vars = @{ CAUCASIAN_EAGLE_DEMO = '4'; CAUCASIAN_EAGLE_MAP_LOG = (Join-Path $Out 'evidence.tsv'); CAUCASIAN_EAGLE_TOUR_SHOTS = $Out;
-           CAUCASIAN_EAGLE_WAYS_DASH = $(if ($Dash) { '1' } else { '' }); CAUCASIAN_EAGLE_SLOW_MS = "$SlowMs" }
+           CAUCASIAN_EAGLE_WAYS_DASH = $(if ($Dash) { '1' } else { '' }); CAUCASIAN_EAGLE_SLOW_MS = "$SlowMs";
+           CAUCASIAN_EAGLE_USER_FOLDER = 'CaucasianEagle-test' }   # (settings of its own, not the player's; removed after)
 foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }
 try { $game = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru }
 finally { foreach ($k in $vars.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
 if (-not $game.WaitForExit(900000)) { "The test ran too long; the game is left running (pid $($game.Id))."; exit 3 }
+$own = Join-Path $env:LOCALAPPDATA 'CaucasianEagle-test'
+if (Test-Path $own) { Remove-Item -Recurse -Force $own }
 Add-Type -AssemblyName System.Drawing
 Get-ChildItem $Out -Filter *.bmp | ForEach-Object {
     $img = [System.Drawing.Image]::FromFile($_.FullName)
