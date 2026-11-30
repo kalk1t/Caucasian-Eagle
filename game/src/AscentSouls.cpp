@@ -1,5 +1,6 @@
 #include "AscentSouls.h"
 
+#include "DoorwaysLoading.h"
 #include "DoorwaysRuntimeScene.h"
 #include "DoorwaysWalkableSurfaceQuery.h"
 #include "EaglesAscent.h"
@@ -95,6 +96,7 @@ namespace CaucasianEagle
         // comes out (across cells, none a step of more than TopStep from the next), TowerSouls spread over it
         for (size_t k = 0; k < map.TowerStairs.size(); ++k)
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             const auto& t = map.TowerStairs[k];
             const std::string name = "tower" + std::to_string(k);
             Asked += TowerSouls;
@@ -161,6 +163,7 @@ namespace CaucasianEagle
         // no room, a gap), further along or back, nearer its middle
         for (size_t r = 0; r < map.Rings().size() && r < 3; ++r)
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             const auto& line = map.Rings()[r];
             const int want = RingSouls[r];
             Asked += want;
@@ -206,6 +209,7 @@ namespace CaucasianEagle
         // CitySouls of those spread over it, the first by the street where the ring comes through it
         for (size_t c = 0; c < map.CliffCities.size(); ++c)
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             const auto& city = map.CliffCities[c];
             const std::string name = "city" + std::to_string(c);
             Asked += CitySouls;

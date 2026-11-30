@@ -16,7 +16,7 @@
 // bars (NyxaraHud) and the third of each element, SKY SERPENT, CINDER SWARM and MOON WISP.
 //
 // In the game souls stand about the mountain too, waiting for her (Stand: on the towers' tops, on the rings, in the
-// cliff cities; AscentSouls keeps where): each hangs where it is, in its own way, until she touches it (Take), and then
+// cliff cities; AscentSouls keeps where): each hangs where it is, in its own way, until she comes within her reach of it (Take; her touch until 0.5.6), and then
 // it goes into her as one out of a jar does. Too far from her to stand, one is a glow where it waits (Beacon).
 //
 // The nine (Describe), three of each element, each its own shape, its own way of moving and of reaching her:
@@ -75,7 +75,7 @@ namespace Doorways
         void Release(const DirectX::XMFLOAT3& at, int count, int element);
         // A soul standing there (where it hangs), of this element, waiting for her: its key (for Take and Unstand).
         int Stand(const DirectX::XMFLOAT3& at, int element);
-        void Take(int key);              // she touched it: it goes into her (Update counts it as it reaches her)
+        void Take(int key);              // she reached it: it goes into her (Update counts it as it reaches her)
         void Unstand(int key);           // gone without her (she is far from it again, or her save has it back)
         void Restyle(int element);       // those standing take this element's look (she gathers the next)
         void ClearGoing();               // those on their way to her gone (she fell: her save again); those standing kept

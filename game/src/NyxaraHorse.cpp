@@ -415,7 +415,7 @@ namespace Doorways
 
     void NyxaraHorses::Update(WorldState& world, const Controls& keys, float dt, std::wstring& notice)
     {
-        mSparks.clear(); mPrompt.clear();
+        mSparks.clear(); mPrompt.clear(); mMouseTurned = 0;
         if (!mLoaded || mHorses.empty()) return;
         auto& p = world.MainPlayer;
         auto& s = GameSession();
@@ -732,7 +732,13 @@ namespace Doorways
         }
         // its turn and its slide (the heavy way slides wide: its going lags its facing); in a leap aimed over a gap, it goes
         // where it is aimed and turns to it
-        h.Yaw = Wrap(h.Yaw + turn * dt);
+        if (c.Turn != 0 && dt > 0)
+        {   // the kit's camera lock (0.5.6): it turns to where the mouse has turned the view, by what its reins leave of
+            // its own rate (none while it rears or is aimed over a gap; a third of it in the air, as its reins')
+            const float room = (rearing || (h.Aimed && !h.Grounded) ? 0.f : h.Grounded ? turnRate : .3f * turnRate) * dt;
+            mMouseTurned = std::clamp(c.Turn, (std::min)(0.f, -room - turn * dt), (std::max)(0.f, room - turn * dt));
+        }
+        h.Yaw = Wrap(h.Yaw + turn * dt + mMouseTurned);
         const float slide = mWay == Weight ? 2.2f : 0.f;
         if (h.Aimed && !h.Grounded) { h.TravelYaw = h.AimYaw; h.Yaw = Wrap(h.Yaw + Wrap(h.AimYaw - h.Yaw) * Toward(dt, 10)); }
         else if (slide > 0 && std::abs(h.Speed) > 2.5f) h.TravelYaw = Wrap(h.TravelYaw + Wrap(h.Yaw - h.TravelYaw) * Toward(dt, slide * k.Turn));
@@ -860,7 +866,7 @@ namespace Doorways
             h.Side += ((std::abs(aside) > 60 ? h.Side : aside) - h.Side) * k12;
         }
         // the view behind it, as it turns (not while the mouse turns the view, nor in LOOK, where the view steers it)
-        if (mWay != Look && !s.Unattended)
+        if (mWay != Look && !s.Unattended && !c.ViewLocked)
         {
             if (mViewSet < 1e8f && std::abs(Wrap(world.MainCamera.Yaw - mViewSet)) > 1e-4f) mMouseRest = 1.2f;
             mMouseRest = (std::max)(0.f, mMouseRest - dt);

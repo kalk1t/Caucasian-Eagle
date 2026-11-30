@@ -37,7 +37,7 @@ namespace CaucasianEagle
     constexpr float StepLength = 1.7f;        // metres on the ground between two footsteps
     constexpr float StepVolume = .4f;
     constexpr float SoundRepeatSeconds = .07f; // the same sound is not started again sooner than this
-    constexpr const char* GameVersion = "0.5.5";
+    constexpr const char* GameVersion = "0.5.6";
     constexpr const wchar_t* UserDataFolder = L"CaucasianEagle"; // %LOCALAPPDATA%\CaucasianEagle: settings and saves
 
     // ---- content
@@ -299,7 +299,8 @@ namespace CaucasianEagle
     // 165 on towers, 5 each and other 90 spread over rings, 45 first, 30 second and 15 third rings and other 90 spread in
     // cities 30 each"; the jars "down to 720" groups, "probable once in every 5-7 jars bundle should be one soul bundle
     // with 1 or 2 or 3 souls"; the potions "same amount ... between that 720 jars". Those that stand about are taken by
-    // touch only (AscentSouls); a jar's fly into her (NyxaraSouls). The creatures leave nothing (for now).
+    // her coming near only (AscentSouls; SoulTakeReach below); a jar's fly into her (NyxaraSouls). The creatures leave
+    // nothing (for now).
     constexpr int SoulsPerElement = 120;         // her bar, for each of the three
     constexpr int JarGroups = 720;               // the clay jars' groups on every road (1,015 in 0.5.4, kept where they were)
     constexpr int JarSouls = 165;                // the souls in them: 1 to 3 in one jar of a group, a group in every 5 to 7
@@ -313,6 +314,13 @@ namespace CaucasianEagle
     constexpr float SoulsBecomeAfter = .9f;      // s her bar is full before she becomes its element (the Character Lab's)
     constexpr float GearAttackPace = .5f;                         // her skills play at half speed, and her attacks where her gear's flair is off (the owner: "effects and half speed"); her flair's strings have their own pace (NyxaraFlair::Info), her slide its own (NyxaraKit.cpp: SlidePace)
     constexpr int MaxPotions = 5;                // potions she can carry
+    // How near her a soul standing about is hers, or a potion left on the ground (0.5.6; the owner, 2026-11-29: "souls
+    // should be collected when chracter is near soul 1-2 meter"; until then by her body's touch: 0.9 m on foot, 1.3 m
+    // flying, 1.6 m on her horse): metres across the ground from her feet, on foot or flying; on her horse from its
+    // middle under her, its body that much longer than hers. (EaglesAscentGame.cpp: ReachOf, with how far under and
+    // over her feet it may hang.)
+    constexpr float SoulTakeReach = 2.f;
+    constexpr float SoulTakeReachRiding = 2.4f;
     constexpr int PotionHeal = 35;               // health from one potion
     constexpr int PotionKey = 'Z';               // drinks one
     constexpr float ArenaCageMargin = 20.f;      // m, the walls of a fight stand this far beyond the arena at each end
@@ -354,7 +362,7 @@ namespace CaucasianEagle
     constexpr float RageCrySeconds = 2.5f;      // s at least between two of her cries of fury on kills
     // R changes between two ways of going: on the wing (the camera aims her) and on foot (she walks and runs;
     // Space jumps).
-    constexpr float FlightTakeoffHeight = 6.f;  // m she rises by herself when R takes her up
+    constexpr float FlightTakeoffHeight = 6.f;  // m she rises by herself as she takes off (Space held a second)
     constexpr float FlightTakeoffSeconds = .8f; // s that rise takes, sprung (FreeFlightTakeoffSprung: fastest off the ground);
                                                 // 3 s at one speed until 2026-11-26 (the owner: "can she start flying up right
                                                 // away after 1sec"); her Fly_Rise's spring and beat take 0.8 s from the lift
@@ -433,6 +441,20 @@ namespace CaucasianEagle
     constexpr float BowAimLook = 0.6f;         // the mouse turns the view this much as fast while she aims
     constexpr float BowPoseSeconds = 0.45f;    // s she keeps the bow up after an arrow
     constexpr float BowClipEnd = 0.2f;         // s, the BowShot clip: loosed at 0, drawn again at the end
+    // ---- the camera's lock (0.5.6; NyxaraKit::UpdateLock). The owner, 2026-11-29: "add camera setting in game settings
+    // - to lock or free camera, free mode will be as it is now and for locked one - examine elder ring and how its
+    // camera is locked"; shown a lock that held the view on the creature she fights with a mark on it (Elden Ring's
+    // lock-on): "we dont need a crossaim , we just need a locked camera view on the back of the character"; and of
+    // the mouse (2026-11-30): "the camera should turn also nyxara on LOCKED mode", "mouse should handle the direction
+    // where nyxara goes as well as A and D , mouse should lock view on nyxara's back", "i want locked to give mouse
+    // handle the direction which way nyxara turns". So locked, the view stays on her back and the mouse turns her:
+    // where the mouse turns the view she turns, at once, on her feet, in the air, in her moves and her dash (her
+    // horse at its own rate); A and D turn her as ever, and the view goes with her. Up and down the mouse tilts the
+    // view as ever (in flight it aims her up and down). No creature is held on, nothing is marked, there is no key
+    // for it.
+    constexpr float LockEase = 9.f;             // 1/s, how quickly the view comes round behind her as A, D or a move of hers turns her (A or D held, half a turn a second: she is seen from a third of a radian aside)
+    constexpr float LockTurnRate = 3.6f;        // rad/s, the view's fastest turn after her (a move that turns her right round at a creature: behind her again within a second)
+    constexpr float LockFaceRate = 900.f;       // degrees a second, her fastest turn to where the mouse has turned the view (half a turn in a fifth of a second)
     constexpr float CameraMinPitch = -1.2f;    // rad, steepest look-down
     constexpr float CameraMaxPitch = 1.05f;    // rad, highest look-up: the view's top edge near straight up (owner 2026-11-22: "look up all up")
     // Looking up, the camera swings down behind her and in close (owner 2026-11-22: "it should bring camera to nyxara

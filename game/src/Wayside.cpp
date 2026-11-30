@@ -1,6 +1,7 @@
 #include "Wayside.h"
 
 #include "DoorwaysAsset/DoorwaysDMeshLoader.h"
+#include "DoorwaysLoading.h"
 #include "DoorwaysMaterialRuntime.h"
 #include "DoorwaysRuntimeScene.h"
 #include "DoorwaysWalkableSurfaceQuery.h"
@@ -22,6 +23,8 @@ namespace CaucasianEagle
         constexpr float JarStepLeast = 30.f, JarStepMore = 20.f;   // a group laid every 30 to 50 m along a road (the owner, 0.5); JarGroups of them kept
         constexpr float JarSeen = 150.f;                            // m: jars are drawn this near
         constexpr float ShardSeconds = 9.f;
+        constexpr float FlaskSize = .9f;                            // a potion left on the ground: its flask .52 tall and .21 round before this
+        constexpr float FlaskTall = .6f * FlaskSize, FlaskRound = .21f * FlaskSize;   // (with its cork)
 
         // the same number for the same words: what is in a jar, how it stands, are the same every time
         float Hash(const std::string& s, unsigned salt)
@@ -91,6 +94,10 @@ namespace CaucasianEagle
             {{0, 0}, {0, .15f}, {.04f, .19f}, {.18f, .26f}, {.34f, .28f}, {.48f, .23f}, {.58f, .14f}, {.70f, .10f}, {.84f, .10f}, {.90f, .12f}, {.92f, .11f}},
             {{0, 0}, {0, .20f}, {.06f, .27f}, {.18f, .34f}, {.32f, .35f}, {.44f, .31f}, {.52f, .27f}, {.56f, .29f}, {.58f, .28f}},
             {{0, 0}, {0, .12f}, {.06f, .19f}, {.18f, .25f}, {.30f, .25f}, {.42f, .19f}, {.50f, .12f}, {.55f, .11f}, {.58f, .13f}, {.60f, .12f}}};
+        // a potion's flask: a round belly, a narrow neck with a lip; a band of gold round its neck; its cork
+        const std::vector<XMFLOAT2> Flask = {{0, 0}, {0, .09f}, {.03f, .15f}, {.10f, .20f}, {.19f, .21f}, {.27f, .18f}, {.33f, .11f}, {.37f, .065f}, {.47f, .055f}, {.50f, .075f}, {.52f, .07f}};
+        const std::vector<XMFLOAT2> FlaskBand = {{.355f, .075f}, {.365f, .09f}, {.395f, .09f}, {.405f, .068f}};
+        const std::vector<XMFLOAT2> FlaskCork = {{.50f, .052f}, {.57f, .06f}, {.60f, .045f}, {.60f, 0}};
         // the dark bands painted round them (heights)
         const float Bands[4][2] = {{.52f, .80f}, {.30f, .62f}, {.40f, .22f}, {.20f, .38f}};
 
@@ -127,6 +134,12 @@ namespace CaucasianEagle
             }
             if (!band.Upload(renderer, mBands[k], error)) return false;
         }
+        {   // (0.5.6) the flask of a potion left where its jar stood
+            Builder flask; flask.Lathe(Flask, 18);
+            Builder ring; ring.Lathe(FlaskBand, 18);
+            Builder cork; cork.Lathe(FlaskCork, 12);
+            if (!flask.Upload(renderer, mFlask, error) || !ring.Upload(renderer, mFlaskBand, error) || !cork.Upload(renderer, mFlaskCork, error)) return false;
+        }
         Builder quad;
         quad.Quad(quad.Vertex({-.5f, -.5f, 0}, {0, 0, 1}, 0, 1), quad.Vertex({.5f, -.5f, 0}, {0, 0, 1}, 1, 1),
                   quad.Vertex({.5f, .5f, 0}, {0, 0, 1}, 1, 0), quad.Vertex({-.5f, .5f, 0}, {0, 0, 1}, 0, 0));
@@ -142,6 +155,7 @@ namespace CaucasianEagle
         // the ground there, near y: walkable, and level enough for a jar to stand
         const auto ground = [&](float x, float z, float y, float& out) -> bool
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             const auto hit = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(scene, x, z, y - 1.6f, y + 1.6f);
             if (!hit.Hit || hit.Normal.y < .8f) return false;
             out = hit.GroundY;
@@ -275,7 +289,7 @@ namespace CaucasianEagle
         mLaid = true;
     }
 
-    Wayside::Gain Wayside::Strike(const XMFLOAT3& from, float yaw, float reach, float arcDegrees)
+    Wayside::Gain Wayside::Strike(const XMFLOAT3& from, float yaw, float reach, float arcDegrees, int potionRoom)
     {
         Gain gain; gain.At = from;
         const float ax = std::sin(yaw), az = std::cos(yaw), cosArc = std::cos(XMConvertToRadians((std::min)(arcDegrees, 359.f) * .5f));
@@ -288,7 +302,12 @@ namespace CaucasianEagle
             if (d > reach + r) continue;
             if (d > r + .3f && arcDegrees < 359.f && (dx * ax + dz * az) / d < cosArc) continue;
             j.Broken = true;
-            gain.Souls += j.Souls; gain.Potions += j.Potion ? 1 : 0; ++gain.Jars;
+            gain.Souls += j.Souls; ++gain.Jars;
+            if (j.Potion)
+            {   // hers if she has room for it, else it stands where the jar stood (TakeLeft)
+                if (potionRoom > 0) { ++gain.Potions; --potionRoom; }
+                else { j.Left = true; ++gain.Left; }
+            }
             gain.At = {j.P.x, j.P.y + .5f * j.Size, j.P.z};
             if (j.Souls > 0) gain.SoulsAt = gain.At;
             // its sherds: they fly from where it stood, fall to the ground and lie there a while
@@ -306,6 +325,26 @@ namespace CaucasianEagle
             }
         }
         return gain;
+    }
+
+    int Wayside::TakeLeft(const XMFLOAT3& from, const XMFLOAT3& to, float reach, float below, float above, int room, XMFLOAT3& at)
+    {
+        if (room <= 0) return 0;
+        int taken = 0;
+        const float sx = to.x - from.x, sy = to.y - from.y, sz = to.z - from.z, run = sx * sx + sz * sz;
+        const float wide = reach + FlaskRound;
+        for (auto& j : mJars)
+        {
+            if (!j.Left) continue;
+            // where her way this frame comes nearest it
+            const float t = run > 1e-6f ? std::clamp(((j.P.x - from.x) * sx + (j.P.z - from.z) * sz) / run, 0.f, 1.f) : 1.f;
+            const float dx = j.P.x - (from.x + sx * t), dz = j.P.z - (from.z + sz * t), dy = j.P.y - (from.y + sy * t);
+            if (dx * dx + dz * dz > wide * wide || dy < -below - FlaskTall || dy > above) continue;
+            j.Left = false;
+            at = {j.P.x, j.P.y + .5f * FlaskTall, j.P.z};
+            if (++taken >= room) break;
+        }
+        return taken;
     }
 
     void Wayside::Update(float dt)
@@ -355,6 +394,20 @@ namespace CaucasianEagle
         // the lights asked for this frame (her growth's: Glow)
         std::vector<GlowLight> glows = mGlows;
         mGlows.clear();
+        // (0.5.6) the potions left where their jars stood: a flask of red glass, a gold band at its neck, its cork, in a
+        // red light that breathes (seen over the grass, and from as far as the jars are)
+        for (const auto& j : mJars)
+        {
+            if (!j.Left) continue;
+            const float dx = j.P.x - eye.x, dz = j.P.z - eye.z;
+            if (dx * dx + dz * dz > JarSeen * JarSeen) continue;
+            const float breath = .5f + .5f * std::sin(mTime * 2.2f + j.Tint * XM_2PI);
+            const XMMATRIX where = XMMatrixScaling(FlaskSize, FlaskSize, FlaskSize) * XMMatrixRotationY(j.Yaw) * XMMatrixTranslation(j.P.x, j.P.y, j.P.z);
+            renderer.DrawDoorwaysGpuMesh(mFlask, where, viewProjection, Surface(white, {.78f, .07f, .11f, 1}, .35f + .3f * breath, false));
+            renderer.DrawDoorwaysGpuMesh(mFlaskBand, where, viewProjection, Surface(white, {.80f, .62f, .26f, 1}, .12f, false));
+            renderer.DrawDoorwaysGpuMesh(mFlaskCork, where, viewProjection, Surface(white, {.34f, .22f, .13f, 1}, .01f, false));
+            glows.push_back({{j.P.x, j.P.y + .55f * FlaskTall, j.P.z}, 1.5f + .25f * breath, {1.f, .22f, .26f, .42f + .16f * breath}});
+        }
         if (!glowTexture) return;
         for (const auto& g : glows)
         {
@@ -379,9 +432,20 @@ namespace CaucasianEagle
         return ids;
     }
 
-    void Wayside::Restore(const std::vector<std::string>& broken)
+    std::vector<std::string> Wayside::LeftIds() const
     {
-        for (auto& j : mJars) j.Broken = std::find(broken.begin(), broken.end(), j.Id) != broken.end();
+        std::vector<std::string> ids;
+        for (const auto& j : mJars) if (j.Left) ids.push_back(j.Id);
+        return ids;
+    }
+
+    void Wayside::Restore(const std::vector<std::string>& broken, const std::vector<std::string>& left)
+    {
+        for (auto& j : mJars)
+        {
+            j.Broken = std::find(broken.begin(), broken.end(), j.Id) != broken.end();
+            j.Left = j.Broken && j.Potion && std::find(left.begin(), left.end(), j.Id) != left.end();
+        }
         mShards.clear();
     }
 }

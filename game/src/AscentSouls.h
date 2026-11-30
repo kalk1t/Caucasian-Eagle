@@ -12,8 +12,9 @@
 //   cities   CitySouls in each cliff city, spread over its streets, flights and terraces (along its two ways up, its
 //            "citywalk" records)
 // Each is of the element she gathers when she finds it (NyxaraSouls draws them: standing near her, a glow further off).
-// She takes one by touching it, on foot, in flight or on her horse (its body too): her way swept each frame, so that
-// none is passed through between two frames. The game counts it (EaglesAscentGame).
+// She takes one by coming near it (0.5.6: within SoulTakeReach, two metres, the owner's "near soul 1-2 meter"; by her
+// body's touch before), on foot, in flight or on her horse (from a little farther): her way swept each frame, so that
+// none is passed between two frames. The game counts it (EaglesAscentGame).
 
 #include <DirectXMath.h>
 

@@ -47,8 +47,8 @@ if ($As -eq 'EaglesAscent') {   # the detailed map's picture (Tab) made anew fro
     if ($LASTEXITCODE -ne 0) { throw "The detailed map's picture failed (art\map\build_ascent_map.py: $LASTEXITCODE)" }
     # and its creatures file written anew from it (art/map/ascent_creatures.py): the file names each cave's group's cave by
     # its number among the map's cave records, and 0.5.4's map had them in another order without it written again: every
-    # cave's group had another cave's line, and none woke (the creatures' tour, 2026-11-29). The groups around the way and
-    # the level lines stay as they are (the script's KEPT_AROUND and KEPT_LEVELS); the souls' ledger checks the caves'.
+    # cave's group had another cave's line, and none woke (the creatures' tour, 2026-11-29). The groups around the way
+    # stay as they are (the script's KEPT_AROUND); the souls' ledger checks the caves'.
     & python (Join-Path $repo 'art\map\ascent_creatures.py')
     if ($LASTEXITCODE -ne 0) { throw "The creatures file failed (art\map\ascent_creatures.py: $LASTEXITCODE)" }
 }

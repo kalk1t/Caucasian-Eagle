@@ -34,7 +34,8 @@
 // her growth, the creatures she has beaten, the jars she has broken, the souls she has taken.
 // 0.5.5 (the owner, 2026-11-29): she grows by her souls (AscentSouls, NyxaraSouls; GameConstants: SoulsPerElement): 120
 // wind souls make her THE HIGHLANDS, 120 fire AMIRANI'S FIRE, 120 ice MOONLIT. They stand on the towers' tops, on the
-// rings and in the cliff cities (taken by touch), and a few are in the jars (they fly into her). Her quests and their
+// rings and in the cliff cities (hers from two metres since 0.5.6: SoulTakeReach; by her touch before), and a few are in
+// the jars (they fly into her). Her quests and their
 // crystals, 0.5.3 to 0.5.4, are gone.
 // When she falls she wakes at the nest she saved at, whole, and all since that save is undone: the creatures she beat
 // since stand on the way again, the jars she broke since are whole, the souls she took since wait where they were.
@@ -56,6 +57,8 @@ namespace CaucasianEagle
         void AdjustEnvironment(EnvironmentSettings& environment) override;
         bool DrawHud(const DoorwaysHudRenderContext& context, HudTextRenderer& text) override;
         void DrawStartScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, bool focused) override;
+        // the loading screen while the program starts (0.5.6): StartScreen::DrawLoading
+        void DrawLoadingScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, float progress, const std::string& step) override;
 
     private:
         bool Press(int key, bool allowed);
@@ -79,8 +82,11 @@ namespace CaucasianEagle
         void SaveHere(int station, bool quiet = false);   // H at a nest: all she is and has done, saved (WriteSave); quiet: a gear she became
         void RollBack();                           // back to the save: her growth, the creatures, the jars, the souls
         int NestAt(const DirectX::XMFLOAT3& p) const;   // the station of the nest she stands in; -1
-        void Collect(const Wayside::Gain& gain);   // what a jar gave her (its souls let out, a potion)
-        // Her souls (0.5.5), each frame once the kit has moved her: those she touches taken and sent into her, those near her
+        void Collect(const Wayside::Gain& gain);   // what a jar gave her (its souls let out, a potion; one she has no room for left there)
+        // (0.5.6) A potion left where its jar stood: hers as she comes within SoulTakeReach of it with room for it, each frame once the kit has
+        // moved her (on foot, in flight or on her horse, her way swept as for her souls).
+        void LeftPotions(Doorways::DoorwaysGameHost& host, bool alive);
+        // Her souls (0.5.5), each frame once the kit has moved her: those within SoulTakeReach of her way taken and sent into her, those near her
         // standing and the further ones glowing, those that reach her counted; her bar full, she becomes its element
         // (Become: her next gear, at once, and saved, as a set of her quests gave it until 0.5.4); her HUD's part of it.
         void Souls(Doorways::DoorwaysGameHost& host, float dt, bool alive);
@@ -202,6 +208,7 @@ namespace CaucasianEagle
         void Ways(Doorways::DoorwaysGameHost& host, float dt);
         bool mWays = false; int mWaysPhase = 0, mWaysPick = 0, mWaysBad = 0; float mWaysClock = 0;
         int mWaysHad = 0, mWaysPotions = 0, mWaysWhole[3] = {};   // (her souls and potions as a cut began; the souls and potions in whole jars, the souls left standing)
+        int mWaysLeft = 0, mWaysStep = 0; size_t mWaysLeftJar = 0;   // (the potions left on the ground as a cut began; the jars' test's last part: its step and its jar)
         // CAUCASIAN_EAGLE_WAYS_DASH=1: at each group she stands on the way beside it, facing it, and slides (F) through it
         // once in place of her three cuts (2026-11-25: her slide is a dash, and breaks the jars beside her way)
         bool mWaysDash = false; float mWaysFrom = 0;
@@ -214,9 +221,10 @@ namespace CaucasianEagle
         DirectX::XMFLOAT3 mSoulsFrom{}; bool mSoulsFromSet = false; float mSoulsFull = 0;
         // the souls' test (GatherTest)
         bool mGather = false; int mGatherStep = 0, mGatherBad = 0, mGatherPick = 0, mGatherHad = 0, mGatherTaken = 0, mGatherJar = -1, mGatherWhole = 0;
-        float mGatherClock = 0, mGatherAt = -1, mGatherFrom = 0; int mGatherSaved = 0;
+        float mGatherClock = 0, mGatherAt = -1, mGatherFrom = 0, mGatherNear = 0; int mGatherSaved = 0;
         std::vector<int> mGatherPicks; std::string mGatherWhat; Doorways::NyxaraKit::Keys mGatherKeys;
         std::vector<DirectX::XMFLOAT3> mGatherStarts; int mGatherTry = 0;   // (where she may walk to a soul from: tried in turn)
+        bool mGatherWithin = false;   // (put within its reach: a tower's top too small to stand out of it; it must be hers at once)
         // The nature test (CAUCASIAN_EAGLE_DEMO=5, 2026-11-20): the grass fields seen at spots up the mountain (pictures,
         // tufts drawn, frame time), then she runs at trunks beside the way and must not go into or through any.
         // nature.tsv beside the evidence; NATURE_PASS or NATURE_FAIL.
@@ -256,6 +264,8 @@ namespace CaucasianEagle
         bool mAroundPlaced = false;                // the groups around the way found their places (EaglesAscent::PlaceAround)
         std::vector<std::string> mAroundReport;    // where each was placed, or why not (the ledger writes it)
         std::vector<std::string> mSavedJars;
+        std::vector<std::string> mSavedLeft;       // the broken jars whose potions stand there still (0.5.6: she had no room for them)
+        DirectX::XMFLOAT3 mPotionFrom{}; bool mPotionFromSet = false;   // where she stood the frame before (LeftPotions)
         Wayside mWayside; bool mWaysideOn = false;
         AscentGrass mGrass;   // the grass fields (2026-11-20)
         AscentTrees mTrees;   // the trees near the path as 3D models (0.5.2)
@@ -295,6 +305,22 @@ namespace CaucasianEagle
         float mTourClock = 0, mTourDamage = 0, mTourOff = 0, mTourFirst = 0; DirectX::XMFLOAT3 mTourStand{};
         int mTourHad = 0;   // her souls as a stop began (since 0.5.5 the creatures leave her none)
         std::string mTourNote, mTourRow; std::filesystem::path mTourShots; std::wstring mTourShot;
+        std::wstring mHudShot;   // a test's picture of the frame with her HUD in it (the engine's FrameCapture), into mTourShots
+        // The camera's lock's test (CAUCASIAN_EAGLE_DEMO=19; tools/lock-test.ps1): on the way near its start, played as
+        // a player plays, the mouse too (the session's LookTurnedYaw and the view's turn, as the engine makes them of
+        // a mouse's move). Free, as ever: D turns her a quarter round and the view stays; the mouse turns the view
+        // and she stays. Locked (NyxaraKit::SetCameraLock): the view comes round behind her, its height left alone;
+        // the mouse turns her and the view together; A turns her half round and the view goes with her, never far
+        // off her back; W and the mouse, she goes where it turns her; the mouse during a move of hers (a click): she
+        // faces where the view looks as it ends; in flight the mouse and D turn her, the view with her; on her horse
+        // at its first stable the mouse turns it, and D, the view with it. Free again: as at first. lock.tsv beside
+        // the evidence (what she and the view turned by in each step, rad; how far off her back the view was);
+        // LOCK_PASS or LOCK_FAIL; two pictures with her HUD, free (the view where the mouse left it, off her back)
+        // and locked (on her back), into CAUCASIAN_EAGLE_TOUR_SHOTS.
+        void LockTest(Doorways::DoorwaysGameHost& host, float dt);
+        bool mLockTest = false, mLockBusy = false; int mLockStep = -1, mLockBad = 0, mLockOnce = 0;
+        float mLockClock = 0, mLockMost = 0, mLockTook = -1, mLockHer = 0, mLockView = 0, mLockHerWas = 0, mLockViewWas = 0, mLockPitch = 0;
+        DirectX::XMFLOAT3 mLockFrom{}, mLockHome{}; Doorways::NyxaraKit::Keys mLockKeys;
         // the finishers' tour (CAUCASIAN_EAGLE_TOUR_FINISH=1 with the creatures' tour): her finishing kill of every creature
         // of the road where it stands; the one she finishes, which finisher, how many of each, none with room, nowhere
         // to stand, she off her ground

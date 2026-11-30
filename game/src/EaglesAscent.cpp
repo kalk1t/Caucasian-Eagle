@@ -404,7 +404,7 @@ namespace CaucasianEagle
     // cave <id> <fixed|patrol> <x> <y> <z> <yaw> <cave> <at> <lo> <hi> <roam> <count> <kind>...
     bool EaglesAscent::LoadCreatures(const std::filesystem::path& path, std::string& error)
     {
-        Nests.clear(); Placements.clear(); Levels.clear();
+        Nests.clear(); Placements.clear();
         std::ifstream in(path);
         if (!in) { error = "Cannot read " + path.string(); return false; }
         std::string line;
@@ -421,16 +421,6 @@ namespace CaucasianEagle
                 Nest n;
                 good = static_cast<bool>(s >> n.Station >> n.P.x >> n.P.y >> n.P.z >> n.Yaw >> n.Along) && n.Station >= 0 && n.Station < static_cast<int>(Stations.size());
                 if (good) Nests.push_back(n);
-            }
-            else if (word == "level")
-            {   // level <n> <price> <way jars> <side jars>
-                int n = 0; Level v;
-                good = static_cast<bool>(s >> n >> v.Price >> v.WayJars >> v.SideJars) && n >= 1 && n <= 99 && v.Price > 0 && v.WayJars >= 0 && v.SideJars >= 0;
-                if (good)
-                {
-                    if (Levels.size() < static_cast<size_t>(n)) Levels.resize(static_cast<size_t>(n));
-                    Levels[static_cast<size_t>(n - 1)] = v;
-                }
             }
             else if (word == "around")
             {   // around <id> <fixed|patrol> <along> <side> <count> <kind>...: its place is found once the ground is up
@@ -481,8 +471,6 @@ namespace CaucasianEagle
             }
             if (!good) { error = path.filename().string() + " line " + std::to_string(number) + ": cannot read \"" + line.substr(0, 60) + "\""; return false; }
         }
-        for (size_t i = 0; i < Levels.size(); ++i)
-            if (Levels[i].Price <= 0) { error = path.filename().string() + ": no \"level " + std::to_string(i + 1) + "\" line"; return false; }
         // the nests are the only checkpoints (the owner, 2026-11-19: "special saved points only"); she begins on the shore
         // (EaglesAscentGame sets it), but going back down to it does not make it the place she wakes at
         if (!Nests.empty())
@@ -600,6 +588,7 @@ namespace CaucasianEagle
         // out that will do)
         for (auto& m : mine)
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             const Placed& p = *m.Group;
             int* why = m.Why;
             const float hint = m.Hint;
@@ -620,6 +609,7 @@ namespace CaucasianEagle
             const int first = p.Side >= 0 ? 1 : -1;
             for (const float at : tries)
             {
+                Doorways::LoadingTick();
                 if (!open(at)) continue;
                 const int i = std::clamp(static_cast<int>(std::lround(at / TrailStep)), 1, static_cast<int>(Trail.size()) - 2);
                 const XMFLOAT3 r = Trail[static_cast<size_t>(i)], a = Trail[static_cast<size_t>(i - 1)], b = Trail[static_cast<size_t>(i + 1)];
@@ -755,6 +745,7 @@ namespace CaucasianEagle
         mPropModels.resize(mPropNames.size());
         for (size_t i = 0; i < mPropNames.size(); ++i)
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             auto& out = mPropModels[i]; const std::string& base = mPropNames[i];
             DoorwaysLoadedDMesh mesh;
             if (!LoadDoorwaysDMesh(root / (base + ".dmesh"), mesh, &error)) return false;

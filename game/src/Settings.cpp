@@ -27,7 +27,7 @@ namespace CaucasianEagle::Settings
         {
             RowWindow, RowSize, RowApply, RowSync, RowLimit, RowShadows,     // picture
             RowMaster, RowMusic, RowEffects, RowMenus,             // sound
-            RowMouse, RowInvert,                                   // controls
+            RowMouse, RowInvert, RowCamera,                        // controls
             RowScale, RowFrames,                                   // interface
             RowDefaults, RowBack, RowCount
         };
@@ -37,7 +37,7 @@ namespace CaucasianEagle::Settings
             {L"PICTURE", L"Window", Choice}, {nullptr, L"Window size", Choice}, {nullptr, L"Apply the window", Action},
             {nullptr, L"Smooth frames (vertical sync)", Choice}, {nullptr, L"Frames a second, at most", Choice}, {nullptr, L"Shadows", Choice},
             {L"SOUND", L"Everything", Slider}, {nullptr, L"Music", Slider}, {nullptr, L"Fights, world and voices", Slider}, {nullptr, L"Menus", Slider},
-            {L"CONTROLS", L"Mouse speed", Slider}, {nullptr, L"Look up and down reversed", Choice},
+            {L"CONTROLS", L"Mouse speed", Slider}, {nullptr, L"Look up and down reversed", Choice}, {nullptr, L"Camera", Choice},
             {L"INTERFACE", L"Size of the interface", Choice}, {nullptr, L"Frames a second, shown", Choice},
             {L"", L"Restore the defaults", Action}, {nullptr, L"Done", Action}};
 
@@ -95,10 +95,10 @@ namespace CaucasianEagle::Settings
         {
             char line[320];
             std::snprintf(line, sizeof line,
-                "CaucasianEagle settings: window=%s %dx%d sync=%d limit=%d shadows=%d master=%.2f music=%.2f effects=%.2f menus=%.2f mouse=%.1f invert=%d scale=%.2f frames=%d trial=%d\n",
+                "CaucasianEagle settings: window=%s %dx%d sync=%d limit=%d shadows=%d master=%.2f music=%.2f effects=%.2f menus=%.2f mouse=%.1f invert=%d lock=%d scale=%.2f frames=%d trial=%d\n",
                 p.Graphics.WindowMode == DoorwaysWindowMode::Borderless ? "full" : "windowed", p.Graphics.WindowedClientWidth, p.Graphics.WindowedClientHeight,
                 p.Graphics.VSyncEnabled ? 1 : 0, p.Graphics.FrameRateLimit, static_cast<int>(p.Graphics.ShadowQualityProfile), p.Audio.MasterVolume, p.Audio.MusicVolume,
-                p.Audio.EffectsVolume, p.Audio.InterfaceVolume, p.Controls.MouseSensitivity, p.Controls.InvertMouseY ? 1 : 0, p.Interface.UiScale,
+                p.Audio.EffectsVolume, p.Audio.InterfaceVolume, p.Controls.MouseSensitivity, p.Controls.InvertMouseY ? 1 : 0, p.Controls.CameraLock ? 1 : 0, p.Interface.UiScale,
                 p.Interface.ShowPerformance ? 1 : 0, confirming ? 1 : 0);
             if (gLogged == line) return;
             gLogged = line;
@@ -226,6 +226,7 @@ namespace CaucasianEagle::Settings
                     (Doorways::DoorwaysMouseSensitivityMaximum - Doorways::DoorwaysMouseSensitivityMinimum);
                 std::swprintf(t, 48, L"%.1f", now.Controls.MouseSensitivity); return t;
             case RowInvert: return onOff(now.Controls.InvertMouseY);
+            case RowCamera: return now.Controls.CameraLock ? L"locked" : L"free";
             case RowScale: return percent(now.Interface.UiScale);
             case RowFrames: return onOff(now.Interface.ShowPerformance);
             default: return L"";
@@ -303,6 +304,9 @@ namespace CaucasianEagle::Settings
             { std::swprintf(told, 128, L"On, but over this screen's %d a second frames don't wait for it and may tear.", screen); under = told; }
             else { std::swprintf(told, 128, L"On: each frame waits for the screen (%d a second). Never torn.", screen); under = told; }
         }
+        else if (gRow == RowCamera)
+            under = now.Controls.CameraLock ? L"Locked: the view stays on her back. The mouse turns her, as A and D do."
+                                            : L"Free: the mouse alone turns the view.";
         else if (gRow == RowLimit)
         {
             if (now.Graphics.VSyncEnabled) std::swprintf(told, 128, L"This screen shows %d a second. Above it, or with no limit, it may tear.", screen);
@@ -392,6 +396,11 @@ namespace CaucasianEagle::Settings
                 Doorways::DoorwaysMouseSensitivityMinimum, Doorways::DoorwaysMouseSensitivityMaximum);
             break;
         case RowInvert: wanted.Controls.InvertMouseY = !now.Controls.InvertMouseY; break;
+        // The camera free or locked (0.5.6, the owner: "add camera setting in game settings - to lock or free camera";
+        // "we just need a locked camera view on the back of the character"; "i want locked to give mouse handle the
+        // direction which way nyxara turns"): the engine's CameraLock, free at first; what locked does is the kit's
+        // (NyxaraKit::UpdateLock).
+        case RowCamera: wanted.Controls.CameraLock = !now.Controls.CameraLock; break;
         case RowScale: wanted.Interface.UiScale = std::clamp(now.Interface.UiScale + .25f * static_cast<float>(step != 0 ? step : 1), 1.f, 2.f); break;
         case RowFrames: wanted.Interface.ShowPerformance = !now.Interface.ShowPerformance; break;
         case RowDefaults:

@@ -11,6 +11,7 @@
 | Git | any recent | Clone, submodule |
 | Inno Setup 6 | 6.7.3, installed for the user (`winget install JRSoftware.InnoSetup`) | Installer |
 | Python 3 with Pillow | any recent | Only to redraw the icon, pointer and HUD (`art/ui`) |
+| Python 3 with NumPy, Pillow and SciPy | any recent | Only to bring a new map into the game: `tools/map-to-game.ps1` runs `art/map/build_ascent_map.py` and `art/map/ascent_creatures.py` ([03-workflows.md](03-workflows.md)) |
 | Blender 5.2 | 5.2 | Only to rebuild art |
 
 ## 12.2 Build
@@ -57,13 +58,13 @@ powershell -ExecutionPolicy Bypass -File tools\package.ps1
 [confirmed: `tools/package.ps1`]
 
 1. Builds and stages Release (`-SkipBuild` uses the executable already staged; `-Exe <path>` packs another one).
-2. Assembles `dist/CaucasianEagle-<version>-win64/` fresh: the engine's runtime assets, the game's assets on top (the same folders as the stage, but nothing left over from older builds), `CaucasianEagle.exe`, and the Visual C++ runtime beside it (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` from the Visual Studio redistributable folder), so a PC without Visual Studio can start it.
+2. Assembles `dist/CaucasianEagle-<version>-win64/` fresh: the engine's runtime assets, the game's assets on top (the same folders as the stage, but nothing left over from older builds), `CaucasianEagle.exe`, and the Visual C++ runtime beside it (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` from the Visual Studio redistributable folder), so a PC without Visual Studio can start it. Since 0.5.2 it then takes out what the game never loads (about 1.1 GB): her bodies before `MixamoV1` (`EagleV1`, `EagleV2`, `EagleV3`, `RodinV1`) and her old weapons (`Equipment`) under `Compiled\Characters\Nyxara`, the engine's demo scenes' textures (`Compiled\Textures\MainScene`) and its three test characters. So `CAUCASIAN_EAGLE_HERO=EagleV1` works only from the stage folder. It also writes `Play-TheRoad.cmd` beside the executable.
 3. Writes `dist/CaucasianEagle-<version>-win64.zip` and its SHA-256 (`-NoZip` skips this).
 4. If Inno Setup 6 is installed, compiles `tools/installer/CaucasianEagle.iss` into `dist/CaucasianEagle-<version>-Setup.exe` and writes its SHA-256. If it is not installed, the script says so and stops after the zip.
 
 `<version>` is read from `GameVersion` in `game/src/GameConstants.h`.
 
-Sizes at v0.3.0: folder 916 MB (about 490 MB of it engine assets the game may not need, debt D1), zip 781 MB, Setup file 735 MB. At v0.5.0 (with Map A): folder 3,086 MB, Setup file 1,814 MB, zip 2,031 MiB, close to GitHub's 2 GiB limit for one release file (risk R10).
+Sizes at v0.3.0: folder 916 MB (about 490 MB of it engine assets the game may not need, debt D1), zip 781 MB, Setup file 735 MB. At v0.5.0 (with Map A): folder 3,086 MB, Setup file 1,814 MB, zip 2,031 MiB, close to GitHub's 2 GiB limit for one release file (risk R10). At v0.5.5: folder 1,909,223,499 bytes in 1,711 files (1.91 GB installed), zip 1,113 MiB, Setup file 980 MiB ([08-testing.md](08-testing.md), 11.2h).
 
 Since 0.5 `CaucasianEagle.exe` starts the Eagle's Ascent. The package folder has `Play-TheRoad.cmd` (`--road`) beside the executable; the installer's **Caucasian Eagle** shortcut (and the desktop one, ticked by default) starts the Ascent, **Caucasian Eagle - The Road (0.4)** the road.
 
@@ -110,7 +111,7 @@ Run after packaging: `GameVersion`, the executable's and the installer's version
 1. `git status` clean in both repositories; engine submodule on a pushed commit.
 2. Bump `GameVersion`, the four version numbers in `game/CaucasianEagle.rc` and the default in `tools/installer/CaucasianEagle.iss`; update `docs/changelog.md`, the README, the manual and the version lines in this tech plan.
 3. `tools\package.ps1`.
-4. Run the manual checklist in [08-testing.md](08-testing.md) against `dist\CaucasianEagle-<version>-win64\`.
+4. Test what was packaged. The standard since 0.5.5 ([08-testing.md](08-testing.md), 11.2h): every unattended test of the Ascent (11.1) on the staged build that the package's program is (the same SHA-256), each run after that build's last change and in a settings folder of its own (`CAUCASIAN_EAGLE_USER_FOLDER`); the zip unpacked into a new folder and the game in it run (the smoke test, the ledger, her showcase, the map, and a start as a player's with `CAUCASIAN_EAGLE_LOAD_TEST=1`); a save of the form before and a save of the new form started with (`CAUCASIAN_EAGLE_ASCENT_SAVE`). Then the manual checklist in [08-testing.md](08-testing.md), 11.3, against `dist\CaucasianEagle-<version>-win64\`. What was not done is written down as not tested.
 5. Install with the Setup exe on a machine (or user account) that has never had the project; run the checklist's first three steps; uninstall.
 6. Commit, tag `v<version>`, push with tags.
 7. Attach the Setup exe, the zip and the two SHA-256 files to a GitHub release (`gh release create v<version> ...`).
@@ -122,6 +123,6 @@ Before step 3, with a signing identity: `tools\package.ps1 -Sign`, then `tools\r
 
 | Item | Milestone |
 |---|---|
-| Trimmed engine assets in the package | M2 |
+| Trimmed engine assets in the package (begun in 0.5.2: the demo scenes' textures in `Compiled\Textures\MainScene` and the three test characters are left out; the rest of debt D1 is open) | M2 |
 | Installer tried on a PC that never had the project (the runtime DLLs are packed for it, the test is not done) | M2 |
 | Code signing: the tools are in place (0.5.1); the owner's signing identity is not | M6 |

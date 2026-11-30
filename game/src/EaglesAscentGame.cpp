@@ -34,8 +34,10 @@
 #include <limits>
 #include <cwchar>
 #include <cwctype>
+#include <initializer_list>
 #include <iomanip>
 #include <sstream>
+#include <utility>
 
 // The Eagle's Ascent mode (EaglesAscentGame.h). Map A Gate 5, 2026-11-17.
 namespace CaucasianEagle
@@ -52,6 +54,18 @@ namespace CaucasianEagle
             char value[1024] = {};
             const DWORD size = GetEnvironmentVariableA(name, value, sizeof(value));
             return size > 0 && size < sizeof(value) ? std::string(value) : std::string();
+        }
+        // How near her a soul standing about is hers, or a potion left on the ground (0.5.6: GameConstants.h, SoulTakeReach):
+        // across the ground from her feet, and how far under and over her feet it may hang (a soul hangs 1.15 m over its
+        // own ground, which on a stair or a slope is not hers: a metre lower or half a metre higher than she stands is
+        // still near her; a floor over her head is not). On foot; in flight (her wings out, her legs trailing); on her
+        // horse (its body under her, she high on it: her feet are its). 'tall': her height by her form, 1 as she set out.
+        struct TakeReach { float Across, Below, Above; };
+        TakeReach ReachOf(bool riding, bool flying, float tall)
+        {
+            if (riding) return {SoulTakeReachRiding, 1.f, 3.9f};
+            if (flying) return {SoulTakeReach, 1.5f, 2.f * tall + .5f};
+            return {SoulTakeReach, 1.f, 2.1f * tall + .5f};
         }
         // The load's log (CAUCASIAN_EAGLE_LOAD_LOG=<file>; tools/load-test.ps1): the seconds since the program began, and
         // what was done then (what Prepare loads, the start screen, Play, the climb's first frames)
@@ -110,11 +124,20 @@ namespace CaucasianEagle
         // is not otherwise: CAUCASIAN_EAGLE_FRAME_LIMIT=<n>, -1 for the limit in the settings)
         if (const std::string folder = Env("CAUCASIAN_EAGLE_USER_FOLDER"); !folder.empty()) session.UserDataFolder = std::wstring(folder.begin(), folder.end());
         session.UnattendedFrameRateLimit = std::atoi(Env("CAUCASIAN_EAGLE_FRAME_LIMIT").c_str());
+        // The loading screen from the program's start (0.5.6, the owner: "i want the loading screen and loading bar when
+        // .exe file is starting"): StartScreen::DrawLoading, with the start screen's own words (SetPlay, here now and no
+        // longer in Prepare). CAUCASIAN_EAGLE_LOADING_SCREEN=0: the start as it was until 0.5.5, a test's baseline. The
+        // load's log, if kept, gets the start's steps as they begin, the engine's with them.
+        session.LoadingScreen = Env("CAUCASIAN_EAGLE_LOADING_SCREEN") != "0";
+        session.LoadingSteps = StartScreen::LoadingSteps(true);
+        StartScreen::SetPlay(L"The Eagle's Ascent", L"Climb the Eagle's Ascent", L"from the sea to Amiran's court");
+        if (!Env("CAUCASIAN_EAGLE_LOAD_LOG").empty()) LoadingState().Log = [](const std::string& what) { LoadMark(what); };
     }
 
     bool EaglesAscentGame::Prepare(DoorwaysGameHost& host, std::string& error)
     {
         LoadMark("prepare begins (the engine and the map's scene are loaded)");
+        BeginLoadingStep("ascent: map");   // (the start's steps, for its loading bar: DoorwaysLoading.h; StartScreen's LoadingLine has their words)
         if (!mMap.Load(ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
         LoadMark("prepare: the map's data");
         // its Eagle Nests, bosses and creatures (before its models: the nests are models too)
@@ -123,6 +146,7 @@ namespace CaucasianEagle
             error = "The Eagle's Ascent: " + error;
             return false;
         }
+        BeginLoadingStep("ascent: nyxara");
         if (!GetNyxaraKit().LoadBody(host.Render, host.WorldRender, host.World, GetDoorwaysAssetPathRegistry().CompiledRoot / HeroBundle, error))
         {
             error = "Nyxara: " + error;
@@ -157,6 +181,7 @@ namespace CaucasianEagle
         GetNyxaraKit().SetRealJump(EaglesAscent::JumpSpeed);   // Space on foot is a real jump here
         auto& camera = host.World.MainCamera;
         camera.FarZ = EaglesAscent::FarPlane; camera.NearZ = .25f;   // the summit must be in view from the shore
+        BeginLoadingStep("ascent: kit");
         if (!Ui::LoadArt(host.Render, error)) return false;
         {   // the detailed map (M); without its picture M shows the mountain in 3D, as before
             std::string why;
@@ -164,15 +189,20 @@ namespace CaucasianEagle
         }
         if (!GetNyxaraKit().Initialize(host.Render, host.WorldRender, host.World, error)) { error = "Nyxara combat kit: " + error; return false; }
         LoadMark("prepare: the pictures, the detailed map, her kit");
+        BeginLoadingStep("ascent: models");
         if (!mMap.LoadModels(host.Render, error)) { error = "The Eagle's Ascent: " + error; return false; }
         LoadMark("prepare: the map's models");
+        BeginLoadingStep("ascent: jars");
         if (!mWayside.Load(host.Render, error)) { error = "The Eagle's Ascent's clay jars: " + error; return false; }
         // her souls (0.5.5, NyxaraSouls): the owner's third of each element, SKY SERPENT, CINDER SWARM and MOON WISP
         if (!mSoulsFx.Load(host.Render, error)) { error = "The Eagle's Ascent's souls: " + error; return false; }
         for (int e = 0; e < Doorways::NyxaraSouls::Elements; ++e) mSoulsFx.Choose(e, SoulDesign);
+        BeginLoadingStep("ascent: grass");
         if (!mGrass.Initialize(host.Render, mMap, ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
+        BeginLoadingStep("ascent: trees");
         if (!mTrees.Initialize(host.Render, ResolveDoorwaysRuntimePath(AscentDataFile), error)) { error = "The Eagle's Ascent: " + error; return false; }
         LoadMark("prepare: the jars, the grass, the trees");
+        BeginLoadingStep("ascent: folk");
         if (Env("CAUCASIAN_EAGLE_FOLK") != "0")
         {   // the cliff cities' townspeople (2026-11-28, CityFolk): placed once the map's scene is there; none made, none
             std::string why;
@@ -186,13 +216,14 @@ namespace CaucasianEagle
         // her blows break the clay jars beside the road (Wayside)
         GetNyxaraKit().SetBlowListener([this](const XMFLOAT3& from, float yaw, float reach, float arc)
         {
-            if (mWaysideOn && mWayside.Laid()) Collect(mWayside.Strike(from, yaw, reach, arc));
+            if (mWaysideOn && mWayside.Laid()) Collect(mWayside.Strike(from, yaw, reach, arc, MaxPotions - mGrowth.Potions));
         });
         // her three horses (2026-11-27, the owner: "take 3 horses ... so each horse only walk one round path"): the Caucasian
         // horse on the first ring, the fire horse on the second, the frost horse on the third, each kept at a stable at
         // each of its ring's ends (the map's "stable" records); G takes one there and leaves it at either; its hooves break
         // the clay jars it runs through. Ridden as the Character Lab's first way, REINS (the owner's choice). A ring
         // without both its stables has no horse. CAUCASIAN_EAGLE_HORSES=0: none (a test's baseline).
+        BeginLoadingStep("ascent: horses");
         if (!mMap.RingStables.empty() && Env("CAUCASIAN_EAGLE_HORSES") != "0")
         {
             unsigned kinds = 0;
@@ -215,7 +246,7 @@ namespace CaucasianEagle
                 GetNyxaraKit().SetHorseTrample([this](const XMFLOAT3& at, float yaw, float reach)
                 {
                     if (!mWaysideOn || !mWayside.Laid()) return;
-                    const auto gain = mWayside.Strike(at, yaw, reach, 359.f);
+                    const auto gain = mWayside.Strike(at, yaw, reach, 359.f, MaxPotions - mGrowth.Potions);
                     if (mRideTest) { mRideJars += gain.Jars; mRideRingJars += gain.Jars; }
                     Collect(gain);
                 });
@@ -249,6 +280,11 @@ namespace CaucasianEagle
         if (mRideTest) mRideShots = Env("CAUCASIAN_EAGLE_RIDE_SHOTS");   // (ride-test.ps1 -Shots: where its runner puts its pictures)
         mFolkTest = Env(DemoEnvironmentVariable) == "17";    // the cliff cities' townspeople (FolkTest)
         mTowerTest = Env(DemoEnvironmentVariable) == "18";   // the towers' stairs, each climbed to its top (TowerTest)
+        mLockTest = Env(DemoEnvironmentVariable) == "19";    // the camera free and locked (LockTest)
+        if (mLockTest) GetNyxaraKit().SetAutoKeys(&mLockKeys);   // (her click)
+        // a test's camera whatever the settings say (CAUCASIAN_EAGLE_CAMERA_LOCK: 1 locked, 0 free), so that any test
+        // played as a player can be run with her camera locked
+        if (const std::string lock = Env("CAUCASIAN_EAGLE_CAMERA_LOCK"); !lock.empty()) GetNyxaraKit().SetCameraLock(lock == "1" ? 1 : 0);
         mLoadTest = Env("CAUCASIAN_EAGLE_LOAD_TEST") == "1"; // (the load's log: Play pressed by itself, and out: tools/load-test.ps1)
         if (mLoadTest) GameSession().Unattended = true;     // (its window is not in front: the climb runs all the same)
         if (!Env(DemoEnvironmentVariable).empty()) mSlowMs = std::clamp(std::atoi(Env("CAUCASIAN_EAGLE_SLOW_MS").c_str()), 0, 200);   // (a test's slow frames)
@@ -259,14 +295,14 @@ namespace CaucasianEagle
         LoadSave();
         if (mTour)
         {   // the tour begins a new climb, its save beside its evidence (never a player's)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "tour.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
         }
         if (mWays)
         {   // (its own save beside its evidence)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "ways.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
@@ -275,7 +311,7 @@ namespace CaucasianEagle
         }
         if (mBossFilm)
         {   // (a new climb, its save beside its evidence: never a player's)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "boss.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mBossId = Env("CAUCASIAN_EAGLE_BOSS"); if (mBossId.empty()) mBossId = "boss-eagle";
@@ -294,7 +330,7 @@ namespace CaucasianEagle
         }
         if (mCameraTest)
         {   // (a new climb, its save beside its evidence; no creatures to come at her)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "camera.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (const std::string t = Env("CAUCASIAN_EAGLE_CAMERA_EVERY"); !t.empty()) mCamEvery = std::max(20.f, static_cast<float>(std::atof(t.c_str())));
@@ -308,7 +344,7 @@ namespace CaucasianEagle
         }
         if (mSideWalk)
         {   // (a new climb, its save beside its evidence; no creatures to come at her)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "side.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (const std::string t = Env("CAUCASIAN_EAGLE_SIDE_EVERY"); !t.empty()) mSideEvery = std::max(4.f, static_cast<float>(std::atof(t.c_str())));
@@ -325,7 +361,7 @@ namespace CaucasianEagle
         }
         if (mSoulTest)
         {   // (a new climb, its save beside its evidence; no creatures to come at her; Q pressed by the test)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "soul.sav"; mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (const std::string t = Env("CAUCASIAN_EAGLE_SOUL_EVERY"); !t.empty()) mSoulEvery = std::max(20.f, static_cast<float>(std::atof(t.c_str())));
@@ -335,7 +371,7 @@ namespace CaucasianEagle
         }
         if (mPointerTest || mLedger || mGather)
         {   // a new climb, its save beside its evidence (never a player's)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
             if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLedger ? "ledger.sav" : mGather ? "gather.sav" : "pointer.sav"); mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             if (mGather) GetNyxaraKit().SetAutoKeys(&mGatherKeys);   // (her cuts at a jar)
@@ -344,9 +380,10 @@ namespace CaucasianEagle
         mGrowth = mSavedGrowth; AscentGrowth::Clamp(mGrowth); mFormShown = AscentGrowth::Form(mGrowth);
         mWaysideOn = !mSmoke && !mClimb && !mTour;   // (the map's and the creatures' tests: no jars)
         mSoulsOn = mWaysideOn;                       // (nor souls standing about)
-        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest;   // (the souls' test: none to come at her while it puts her about)
+        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest && !mLockTest;   // (the souls' test: none to come at her while it puts her about)
         if (mCreaturesOn)
         {
+            BeginLoadingStep("ascent: creatures");
             if (!mCreatures.InitializeMountain(host.Render, error)) { error = "The Eagle's Ascent's creatures: " + error; return false; }
             LoadMark("prepare: the creatures");
             mCreatures.SetMountainTracing(mTrace);
@@ -383,7 +420,6 @@ namespace CaucasianEagle
         session.MenuTitle = L"CAUCASIAN EAGLE";
         session.MenuSubtitle = L"The Eagle's Ascent";
         session.MenuPlayLabel = L"Climb the Eagle's Ascent";
-        StartScreen::SetPlay(L"The Eagle's Ascent", L"Climb the Eagle's Ascent", L"from the sea to Amiran's court");
         session.MenuCredits = {L"Caucasian Eagle", L"A game by Giorgi Samkharadze", L"Built in Doorways, a custom engine",
                                L"founded by Giorgi Samkharadze", L"in February 2026"};
         session.MenuHideLinks = true;
@@ -410,15 +446,15 @@ namespace CaucasianEagle
             mFlairBlue = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "blue";   // (to compare: before her first gear SKY WHEEL in her own blue, as it was for a day)
             mFlairThird = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "third";
         }
-        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
-        if (mRideTest)
+        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest || mLockTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
+        if (mRideTest || mLockTest)
         {   // (a new climb, its save beside its evidence)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
-            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / "ride.sav"; mSaveTest = true; }
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
+            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLockTest ? "lock.sav" : "ride.sav"); mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mGrowth = mSavedGrowth;
         }
-        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest)
+        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest || mLockTest)
         {
             session.Unattended = true;
             std::ofstream(mLog) << "seconds\tevent\tstation\tx\ty\tz\tgrounded\tmissing_ground\tflight\n";
@@ -1041,10 +1077,13 @@ namespace CaucasianEagle
                 if (places[i].Where == where && (of < 0 || places[i].Of == of) && !places[i].Taken) return static_cast<int>(i);
             return -1;
         };
-        // she is put 2.5 m from a soul (or nearer, where the ground is small) where she can walk to it: ground all the way, no
-        // step up or down of more than .25 m, nothing she would walk into (over her last step's ground and a step); facing
-        // it; a picture of it standing before her, with the HUD; she walks into it: taken, it reaches her, her bar fills by
-        // it. If it is not touched in 4 s, from the next such place (up to four). True once done with it, well or not.
+        // she is put 3.5 m from a soul (or nearer, where the ground is small: still out of her reach of it, SoulTakeReach;
+        // on a tower's top too small for that, a fire tower's, under 3 m across, as far from it as its floor lets her: then
+        // within its reach, and it must be hers at once, without a step: within_its_reach)
+        // where she can walk to it: ground all the way, no step up or down of more than .25 m, nothing she would walk into
+        // (over her last step's ground and a step); facing it; a picture of it standing before her, with the HUD; she
+        // walks toward it: taken as she comes near (how near is written: taken_from_m), it reaches her, her bar fills by
+        // it. If it is not taken in 4 s, from the next such place (up to four). True once done with it, well or not.
         const auto walkInto = [&](int index, const std::string& what) -> bool
         {
             const auto& pl = places[static_cast<size_t>(index)];
@@ -1054,8 +1093,10 @@ namespace CaucasianEagle
                 {
                     mGatherStarts.clear();
                     const float footY = pl.P.y - AscentSouls::Hover;
-                    for (const float away : {2.5f, 1.8f, 1.2f})
+                    mGatherWithin = false;
+                    for (const float away : {SoulTakeReach + 1.5f, SoulTakeReach + 1.f, SoulTakeReach + .5f, SoulTakeReach - .1f, SoulTakeReach - .5f, 1.f})
                     {
+                        if (away < SoulTakeReach && pl.Where != 0) break;   // (within its reach only on a tower's top)
                         const int steps = static_cast<int>(away / .25f + .5f);
                         for (int k = 0; k < 16 && mGatherStarts.size() < 4; ++k)
                         {
@@ -1070,21 +1111,28 @@ namespace CaucasianEagle
                             }
                             if (ok) mGatherStarts.push_back(start);
                         }
-                        if (!mGatherStarts.empty()) break;
+                        if (!mGatherStarts.empty()) { mGatherWithin = away < SoulTakeReach; break; }
                     }
                     if (mGatherStarts.empty()) { fail(what + "_nowhere_to_walk_to_it_from\t" + pl.Id); return true; }
                     mGatherHad = gathered(); mGatherTaken = takenCount();
                 }
                 const XMFLOAT3 start = mGatherStarts[static_cast<size_t>(mGatherTry)];
                 Put(host, start, std::atan2(pl.P.x - start.x, pl.P.z - start.z));
-                mGatherAt = 0; mGatherFrom = 0;
-                mGatherWhat = what + "\t" + pl.Id + "\tfrom_" + num(std::hypot(pl.P.x - start.x, pl.P.z - start.z)) + "m" + (mGatherTry > 0 ? "_try_" + std::to_string(mGatherTry + 1) : "");
+                mGatherAt = 0; mGatherFrom = 0; mGatherNear = std::hypot(pl.P.x - start.x, pl.P.z - start.z);
+                mGatherWhat = what + "\t" + pl.Id + "\tfrom_" + num(mGatherNear) + "m" + (mGatherWithin ? "_within_its_reach_its_top_too_small" : "") +
+                              (mGatherTry > 0 ? "_try_" + std::to_string(mGatherTry + 1) : "");
                 return false;
             }
             mGatherAt += dt;
             if (mGatherTry == 0 && mGatherAt > .9f && mGatherAt - dt <= .9f) row("picture\tgather_" + what + "_" + pl.Id);   // (it stands before her)
             if (!pl.Taken)
             {
+                if (mGatherWithin && mGatherAt > .5f)
+                {   // (put within its reach: it should have been hers at once)
+                    fail(what + "_within_its_reach_not_taken\t" + pl.Id + "\t" + num(std::hypot(pl.P.x - p.Position.x, pl.P.z - p.Position.z)) + " m from it");
+                    mGatherTry = 0;
+                    return true;
+                }
                 if (mGatherAt < 3.f) return false;
                 if (mGatherAt > 7.f)
                 {
@@ -1096,11 +1144,12 @@ namespace CaucasianEagle
                 p.Yaw = std::atan2(pl.P.x - p.Position.x, pl.P.z - p.Position.z); world.MainCamera.Yaw = p.Yaw;
                 session.ScriptedMove = 'W';
                 mGatherFrom = mGatherAt;
+                mGatherNear = std::hypot(pl.P.x - p.Position.x, pl.P.z - p.Position.z);   // (how near she was the frame before it was hers)
                 return false;
             }
             if (mSoulsOnWay > 0 && mGatherAt < mGatherFrom + 5.f) return false;   // (on its way into her)
             const int got = gathered() - mGatherHad, took = takenCount() - mGatherTaken;
-            row("touch\t" + mGatherWhat + "\ttaken_walking_s=" + num(mGatherFrom - 3.f) + "\treached_her_s=" + num(mGatherAt - mGatherFrom) + "\tsouls=" +
+            row("touch\t" + mGatherWhat + (mGatherWithin ? std::string("\ttaken_at_once") : "\ttaken_walking_s=" + num(mGatherFrom - 3.f)) + "\ttaken_from_m=" + num(mGatherNear) + "\treached_her_s=" + num(mGatherAt - mGatherFrom) + "\tsouls=" +
                 std::to_string(mGatherHad) + "->" + std::to_string(gathered()) + "\ttaken_here=" + std::to_string(took) + "\tfill=" + num(NyxaraHud().SoulFill));
             if (mSoulsOnWay > 0) fail(what + "_never_reached_her\t" + pl.Id);
             if (took < 1 || got != took) fail(what + "_counted_" + std::to_string(got) + "_of_" + std::to_string(took) + "\t" + pl.Id);
@@ -1493,7 +1542,7 @@ namespace CaucasianEagle
                 mWaysFrom = std::hypot(at.x - jar.x, at.z - jar.z);
                 Put(host, at, std::atan2(-ax, -az));
                 world.MainCamera.Yaw = std::atan2(-ax, -az);
-                mWaysHad = mGrowth.Souls; mWaysPotions = mGrowth.Potions;
+                mWaysHad = mGrowth.Souls; mWaysPotions = mGrowth.Potions; mWaysLeft = static_cast<int>(mWayside.LeftIds().size());
                 mWaysWhole[0] = whole(true); mWaysWhole[1] = whole(false); mWaysWhole[2] = mStanding.Laid() ? mStanding.Left() : 0;
             }
             if (mWaysClock > 1.4f && mWaysClock - dt <= 1.4f) mTourShot = L"jars_" + std::to_wstring(mWaysPick) + L"_whole";
@@ -1505,7 +1554,7 @@ namespace CaucasianEagle
                 const int broken = brokenIn(j);
                 const auto& her = world.MainPlayer.Position;
                 // what it gave: the souls of the jars she broke (and of any soul standing about she touched meanwhile), counted
-                // as they set out to her; their potions as far as she has room for them (more is spilt)
+                // as they set out to her; their potions as far as she has room for them (more stands where its jar stood)
                 const int soulsOut = mWaysWhole[0] - whole(true), potionsOut = mWaysWhole[1] - whole(false);
                 const int touched = mStanding.Laid() ? mWaysWhole[2] - mStanding.Left() : 0;
                 const int gained = mGrowth.Souls - mWaysHad, kept = mGrowth.Potions - mWaysPotions, room = MaxPotions - mWaysPotions;
@@ -1523,6 +1572,7 @@ namespace CaucasianEagle
                 if (broken == 0) { ++mWaysBad; line << "\tNONE_BROKEN"; }
                 if (gained != counted) { ++mWaysBad; line << "\tSOULS_NOT_COUNTED"; }
                 if (kept != (std::min)(potionsOut, room)) { ++mWaysBad; line << "\tPOTIONS_NOT_KEPT"; }
+                if (static_cast<int>(mWayside.LeftIds().size()) - mWaysLeft != potionsOut - kept) { ++mWaysBad; line << "\tPOTIONS_NOT_LEFT"; }
                 row(line.str());
                 ++mWaysPick; mWaysClock = 0;
             }
@@ -1536,7 +1586,7 @@ namespace CaucasianEagle
             const size_t brokenSaved = mWayside.BrokenIds().size();
             int more = 0;
             for (const auto& jar : jars)
-                if (!jar.Broken && more < 12) { Collect(mWayside.Strike(jar.P, 0, .2f, 359.f)); ++more; }
+                if (!jar.Broken && more < 12) { Collect(mWayside.Strike(jar.P, 0, .2f, 359.f, MaxPotions - mGrowth.Potions)); ++more; }
             {   // a jar with souls, broken where it stands: they are hers as they set out
                 const Wayside::Jar* pick = nullptr;
                 for (const auto& jar : jars)
@@ -1545,7 +1595,7 @@ namespace CaucasianEagle
                 else
                 {
                     const int had = mGrowth.Souls, held = pick->Souls; const std::string id = pick->Id;
-                    const auto gain = mWayside.Strike(pick->P, 0, .2f, 359.f);
+                    const auto gain = mWayside.Strike(pick->P, 0, .2f, 359.f, MaxPotions - mGrowth.Potions);
                     Collect(gain);
                     const bool ok = gain.Souls >= held && mGrowth.Souls - had == (mGrowth.Gear >= 3 ? 0 : gain.Souls);
                     row("soul_jar\t" + id + "\theld=" + std::to_string(held) + "\tgained=" + std::to_string(mGrowth.Souls - had) + "\ton_their_way=" + std::to_string(mSoulsOnWay) +
@@ -1567,6 +1617,78 @@ namespace CaucasianEagle
             row("reload\tnest=" + std::to_string(mSavedNest) + "\tsouls=" + std::to_string(mSavedGrowth.Souls) + "\tpotions=" + std::to_string(mSavedGrowth.Potions) + "\tjars=" +
                 std::to_string(mSavedJars.size()) + (read ? "" : "\tRELOAD_FAIL"));
             if (!read) ++mWaysBad;
+            mWaysPhase = 3; mWaysStep = 0; mWaysClock = 0;
+            return;
+        }
+        if (mWaysPhase == 3)
+        {   // (0.5.6) a potion she has no room for: it stands where its jar stood, is not hers while she carries five, is
+            // saved there, is hers within her reach once she has room, and stands there again after a fall
+            const int nest = mMap.Nests.empty() ? 0 : mMap.Nests.front().Station;
+            const auto leftNow = [&] { return mWaysLeftJar < jars.size() && jars[mWaysLeftJar].Left; };
+            const auto fail = [&](const std::string& what) { ++mWaysBad; row("left\t" + what); };
+            if (mWaysStep == 0)
+            {
+                mWaysLeftJar = jars.size();
+                for (size_t i = 0; i < jars.size(); ++i)
+                    if (!jars[i].Broken && jars[i].Potion && jars[i].Id[0] == 't') { mWaysLeftJar = i; break; }
+                if (mWaysLeftJar >= jars.size()) { fail("NO_POTION_JAR"); mWaysStep = 9; return; }
+                const XMFLOAT3 at = jars[mWaysLeftJar].P; const std::string id = jars[mWaysLeftJar].Id;
+                mGrowth.Potions = MaxPotions;
+                const auto gain = mWayside.Strike(at, 0, .2f, 359.f, MaxPotions - mGrowth.Potions);
+                Collect(gain);
+                const bool stands = gain.Left == 1 && gain.Potions == 0 && leftNow() && mGrowth.Potions == MaxPotions;
+                SaveHere(nest, true);
+                const bool saved = std::find(mSavedLeft.begin(), mSavedLeft.end(), id) != mSavedLeft.end();
+                row("left\tjar=" + id + "\tleft_by_the_blow=" + std::to_string(gain.Left) + "\tpotions=" + std::to_string(mGrowth.Potions) + "\tin_the_save=" + (saved ? "1" : "0") +
+                    (stands ? "" : "\tNOT_LEFT") + (saved ? "" : "\tNOT_SAVED"));
+                if (!stands) ++mWaysBad;
+                if (!saved) ++mWaysBad;
+                // she stands 2.2 m from it on the way's side, facing it, seen a little from her side: before she steps onto it
+                XMFLOAT3 road = at; float best = 1e30f;
+                for (const auto& q : mMap.Trail)
+                {
+                    const float d = (q.x - at.x) * (q.x - at.x) + (q.z - at.z) * (q.z - at.z);
+                    if (d < best && std::abs(q.y - at.y) < 4) { best = d; road = q; }
+                }
+                float ax = road.x - at.x, az = road.z - at.z; const float l = (std::max)(.01f, std::sqrt(ax * ax + az * az)); ax /= l; az /= l;
+                Put(host, {at.x + ax * 2.2f, at.y, at.z + az * 2.2f}, std::atan2(-ax, -az));
+                world.MainCamera.Yaw = std::atan2(-ax, -az) + .6f;
+                mWaysStep = 1; mWaysClock = 0;
+                return;
+            }
+            const XMFLOAT3 where = jars[mWaysLeftJar].P;
+            if (mWaysStep == 1)
+            {
+                if (mWaysClock > .8f && mWaysClock - dt <= .8f) mTourShot = L"potion_left";
+                if (mWaysClock > 1.2f) { Put(host, where, world.MainCamera.Yaw); mWaysStep = 2; mWaysClock = 0; }   // (onto it, carrying five)
+                return;
+            }
+            if (mWaysStep == 2 && mWaysClock > .6f)
+            {
+                const bool waits = leftNow() && mGrowth.Potions == MaxPotions;
+                row(std::string("left\tshe_stands_on_it_with_five\tstill_there=") + (leftNow() ? "1" : "0") + "\tpotions=" + std::to_string(mGrowth.Potions) + (waits ? "" : "\tTAKEN_WITHOUT_ROOM"));
+                if (!waits) ++mWaysBad;
+                mGrowth.Potions = MaxPotions - 1;   // (as if she had drunk one)
+                mWaysStep = 3; mWaysClock = 0;
+                return;
+            }
+            if (mWaysStep == 3 && mWaysClock > .5f)
+            {
+                const bool hers = !leftNow() && mGrowth.Potions == MaxPotions;
+                row(std::string("left\twith_room_for_it\tstill_there=") + (leftNow() ? "1" : "0") + "\tpotions=" + std::to_string(mGrowth.Potions) + (hers ? "" : "\tNOT_TAKEN"));
+                if (!hers) ++mWaysBad;
+                // she falls: as saved, it stands there again, and she carries the five she saved with
+                RollBack();
+                const bool back = leftNow() && mGrowth.Potions == MaxPotions;
+                LoadSave();
+                const bool read = std::find(mSavedLeft.begin(), mSavedLeft.end(), jars[mWaysLeftJar].Id) != mSavedLeft.end();
+                row(std::string("left\tafter_a_fall\tthere_again=") + (back ? "1" : "0") + "\tpotions=" + std::to_string(mGrowth.Potions) + "\tread_from_the_save=" + (read ? "1" : "0") +
+                    (back ? "" : "\tNOT_BACK") + (read ? "" : "\tNOT_READ"));
+                if (!back) ++mWaysBad;
+                if (!read) ++mWaysBad;
+                mWaysStep = 9;
+            }
+            if (mWaysStep != 9) return;
             row(mWaysBad == 0 ? "WAYS_PASS" : "WAYS_FAIL\tbad=" + std::to_string(mWaysBad));
             Evidence(world, mWaysBad == 0 ? "WAYS_PASS" : "WAYS_FAIL");
             mWays = false; PostQuitMessage(mWaysBad == 0 ? 0 : 2);
@@ -3232,7 +3354,7 @@ namespace CaucasianEagle
         {
             LoadMark("first frame: the jars");
             mWayside.Lay(*world.RuntimeScene, mMap);
-            mWayside.Restore(mSavedJars);
+            mWayside.Restore(mSavedJars, mSavedLeft);
             char line[160]; std::snprintf(line, sizeof line, "[EAGLES ASCENT] %zu clay jars laid.\n", mWayside.Jars().size());
             OutputDebugStringA(line);
             if (mTrace) Evidence(world, ("wayside_jars_" + std::to_string(mWayside.Jars().size())).c_str());
@@ -3352,7 +3474,7 @@ namespace CaucasianEagle
         }
         const bool allowed = inputAllowed && alive && !mSmoke && !mClimb && !mTour;
 
-        // Space held 1 s takes her up (NyxaraKit: her flying energy lasts 30 s, then she falls). R in flight lands her
+        // Space held 1 s takes her up (NyxaraKit: her flying energy lasts as her gear gives it, 10 to 30 s, then she falls). R in flight lands her
         // early (she sinks at LandSpeed until she stands); on foot R does nothing (owner, 2026-11-18).
         if (Press('R', allowed) && flying)
         {
@@ -3425,6 +3547,7 @@ namespace CaucasianEagle
         if (mWays) Ways(host, realDt);
         if (mFolkTest) FolkTest(host, realDt);
         if (mTowerTest) TowerTest(host, realDt);
+        if (mLockTest) LockTest(host, realDt);
         if (mNature) Nature(host, realDt);
         if (mLedger) Ledger(host);
         const bool soulBack = kit.SoulState() == 3;   // (on her way back to her soul as this frame began)
@@ -3436,7 +3559,8 @@ namespace CaucasianEagle
         if (mMap.SoulPuts && (soulBack || kit.SoulState() == 3)) mMap.PutHere(p.Position);
         if (!mGrowthOpen && !mStudio) TowerStairs(host, dt, allowed);   // (in a tower: its stair, her pace, the camera)
         if (mFolkOn) mFolk.Update(world, mMap, dt);   // (the cliff cities' townspeople)
-        if (mSoulsOn) Souls(host, dt, alive);          // (her souls: those she touches, those near her, those reaching her)
+        if (mSoulsOn) Souls(host, dt, alive);          // (her souls: those within her reach, those near her, those reaching her)
+        if (mWaysideOn) LeftPotions(host, alive);      // (0.5.6: a potion left where its jar stood, hers within her reach once she has room)
         if (mCreaturesOn)
         {   // the creatures after her (as in the Character Lab): they wake, wait, fight, go home and sleep
             mCreatures.UpdateMountain(world, host.Combat, dt);
@@ -3565,6 +3689,11 @@ namespace CaucasianEagle
         EaglesAscent::StyleEnvironment(environment, 0, mView.Open ? 0 : 1);   // day, with the map's haze (Map A Gate 4); clear air for the whole mountain (M)
     }
 
+    void EaglesAscentGame::DrawLoadingScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, float progress, const std::string& step)
+    {
+        StartScreen::DrawLoading(context, text, progress, step);
+    }
+
     void EaglesAscentGame::DrawStartScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, bool focused)
     {
         StartScreen::Draw(context, text, focused);
@@ -3586,6 +3715,12 @@ namespace CaucasianEagle
             mRenderer->CaptureFrameToBmpAsync(mTourShots / (mTourShot + L".bmp"));
         }
         mTourShot.clear();
+        if (!mHudShot.empty() && !mTourShots.empty())
+        {   // a test's picture of this frame with her HUD in it: the engine's, as the frame ends (BMP)
+            std::error_code ignored; std::filesystem::create_directories(mTourShots, ignored);
+            GameSession().FrameCapture = (mTourShots / (mHudShot + L".bmp")).wstring();
+        }
+        mHudShot.clear();
         if (mSmoke) return true;
         SoulsHud();   // (her souls' bar and her potions: NyxaraHud's)
         Ui ui(context, text);
@@ -3705,7 +3840,7 @@ namespace CaucasianEagle
         }
         if (NyxaraHud().Valid && context.World.CombatFeedback.MeleeActive) DrawNyxaraHud(ui, context);
         else if (NyxaraHud().Valid)
-        {   // her flying energy (NyxaraKit: Space held 1 s takes her up; 30 s of flight), at the bottom in the middle
+        {   // her flying energy (NyxaraKit: Space held 1 s takes her up; 10 to 30 s of flight, as her gear gives it), at the bottom in the middle
             const auto& wings = NyxaraHud();
             const float bw = 260 * s, bx = (ui.W - bw) * .5f, by = ui.H - 46 * s;
             ui.Rect(bx - 6 * s, by - 20 * s, bw + 12 * s, 36 * s, {.015f, .025f, .04f, .7f});
@@ -3850,6 +3985,7 @@ namespace CaucasianEagle
     {
         auto& world = host.World;
         if (!world.RuntimeScene || !world.RuntimeScene->Loaded) return;
+        BeginLoadingStep("ascent: places");
         if (mCreaturesOn && !mAroundPlaced) { PlaceAroundNow(host); LoadMark("ready: the groups around the way placed, the steep walls found"); }
         else
         {   // (no creatures: the steep walls and her flying body's solid found all the same, before her first step)
@@ -3859,14 +3995,16 @@ namespace CaucasianEagle
         }
         if (mWaysideOn && !mWayside.Laid())
         {
+            BeginLoadingStep("ascent: laying jars");
             mWayside.Lay(*world.RuntimeScene, mMap);
-            mWayside.Restore(mSavedJars);
+            mWayside.Restore(mSavedJars, mSavedLeft);
             char line[160]; std::snprintf(line, sizeof line, "[EAGLES ASCENT] %zu clay jars laid.\n", mWayside.Jars().size());
             OutputDebugStringA(line);
             if (mTrace) Evidence(world, ("wayside_jars_" + std::to_string(mWayside.Jars().size())).c_str());
             LoadMark("ready: the jars laid");
         }
-        if (mSoulsOn && !mStanding.Laid()) LaySouls(world);
+        if (mSoulsOn && !mStanding.Laid()) { BeginLoadingStep("ascent: laying souls"); LaySouls(world); }
+        BeginLoadingStep("ascent: last");
         if (mFolkOn && !mFolk.Placed()) { mFolk.Update(world, mMap, 0.f); LoadMark("ready: the townspeople placed"); }
         if (mGearShown != mGrowth.Gear) { ShowGear(host); LoadMark("ready: her gear's look"); }
     }
@@ -4126,6 +4264,230 @@ namespace CaucasianEagle
         if (tower)
             cam.FollowDistance = (std::min)(cam.FollowDistance,
                                             (std::max)(clearOut(mTowerPivotY + session.CameraPivotHeight, cam.FollowDistance), TowerCameraLeast));
+    }
+
+    // The camera's lock's test (CAUCASIAN_EAGLE_DEMO=19; EaglesAscentGame.h: LockTest)
+    void EaglesAscentGame::LockTest(DoorwaysGameHost& host, float dt)
+    {
+        auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& cam = world.MainCamera; auto& kit = GetNyxaraKit();
+        if (mClock < 3 || !world.RuntimeScene || !world.RuntimeScene->Loaded || mMap.Trail.empty()) return;
+        host.Combat.RestorePlayerHealth(world, 10000);   // (she is kept whole)
+        const auto table = std::filesystem::path(mLog).parent_path() / "lock.tsv";
+        const auto off = [&] { return std::remainder(p.Yaw - cam.Yaw, XM_2PI); };   // rad the view is off her back
+        const auto fault = [&](const char* why) { ++mLockBad; std::ofstream(table, std::ios::app) << "fault\t" << why << '\n'; };
+        const auto row = [&](const char* name, std::initializer_list<std::pair<const char*, float>> values)
+        {
+            std::ofstream out(table, std::ios::app);
+            out << name << std::fixed << std::setprecision(3);
+            for (const auto& value : values) out << '\t' << value.first << '=' << value.second;
+            out << '\n';
+        };
+        const auto picture = [&](const wchar_t* name) { if (!mTourShots.empty()) mHudShot = name; };
+        // the mouse moved to the right at so many rad a second, as the engine makes it: the view turned, and the turn told
+        const auto mouse = [&](float rate) { session.LookTurnedYaw = rate * dt; cam.Yaw = std::remainder(cam.Yaw + rate * dt, XM_2PI); };
+        const auto finish = [&]
+        {
+            kit.SetCameraLock(-1); session.ScriptedMove = 0; session.ScriptedSteer = 0;
+            const char* verdict = mLockBad == 0 ? "LOCK_PASS" : "LOCK_FAIL";
+            std::ofstream(table, std::ios::app) << verdict << "\tbad=" << mLockBad << '\n';
+            Evidence(world, verdict); mLockTest = false; PostQuitMessage(mLockBad == 0 ? 0 : 2);
+        };
+        enum : int { AtPlace, AtFree, AtLock, AtMouse, AtTurn, AtWalk, AtMove, AtFly, AtFlown, AtHorse, AtRide, AtFreeAgain };
+        const auto go = [&](int next)
+        {
+            mLockStep = next; mLockClock = 0; mLockOnce = 0; mLockMost = 0; mLockTook = -1; mLockBusy = false;
+            mLockHer = mLockView = 0; mLockHerWas = p.Yaw; mLockViewWas = cam.Yaw; mLockFrom = p.Position; mLockPitch = cam.Pitch;
+        };
+        if (mLockStep < 0)
+        {   // on the way near its start, facing up it; the camera free
+            std::ofstream(table, std::ios::trunc) << "step\twhat\n";
+            const auto trailAt = [&](float along) { return mMap.Trail[static_cast<size_t>(std::clamp(along / EaglesAscent::TrailStep, 0.f, static_cast<float>(mMap.Trail.size() - 1)))]; };
+            constexpr float Along = 30.f;
+            const XMFLOAT3 before = trailAt(Along - 4.f), after = trailAt(Along + 4.f);
+            mLockHome = trailAt(Along);
+            if (float ground = mLockHome.y; Standable(*world.RuntimeScene, mLockHome, ground)) mLockHome.y = ground;
+            Put(host, mLockHome, std::atan2(after.x - before.x, after.z - before.z));
+            kit.SetCameraLock(0);
+            go(AtPlace);
+            return;
+        }
+        // played as a player plays: W and the turning keys by the session, her click by mLockKeys (down for a frame)
+        session.ScriptedAlongFacing = true; session.ScriptedMove = 0; session.ScriptedSteer = 0; session.ScriptedFast = false;
+        mLockKeys = {};
+        mLockClock += dt;
+        const float t = mLockClock;
+        // how far she and the view have turned in this step, and how far off her back the view has been in it
+        mLockHer += std::remainder(p.Yaw - mLockHerWas, XM_2PI); mLockHerWas = p.Yaw;
+        mLockView += std::remainder(cam.Yaw - mLockViewWas, XM_2PI); mLockViewWas = cam.Yaw;
+        mLockMost = (std::max)(mLockMost, std::abs(off()));
+        if (mLockTook < 0 && std::abs(off()) < .05f) mLockTook = t;
+        mLockBusy = mLockBusy || kit.Busy();
+        const bool once = mLockOnce == 0;
+        const auto about = [](float value, float want, float by) { return std::abs(value - want) <= by; };
+        switch (mLockStep)
+        {
+        case AtPlace:   // on her feet; then the view put aside of her and higher, as a mouse might leave it
+            if (t >= 1.f && p.IsGrounded) { cam.Yaw = p.Yaw - 1.2f; cam.Pitch = CameraPitch + .3f; go(AtFree); }
+            else if (t >= 6.f) { fault("not_on_her_feet"); finish(); }
+            return;
+        case AtFree:    // free, as ever: D turns her a quarter round and the view stays; the mouse turns the view and she stays
+            if (t < .5f) session.ScriptedSteer = 1;
+            if (t >= .6f && t < .9f) mouse(1.5f);
+            if (t >= 1.2f && once)
+            {
+                mLockOnce = 1;
+                row("free", {{"her_turned", mLockHer}, {"view_turned", mLockView}, {"off_her_back", off()}});
+                if (!about(mLockHer, XM_PIDIV2, .15f)) fault("free_her_turn");            // (D alone: half a turn a second)
+                if (!about(mLockView, .45f, .06f)) fault("free_view_turn");               // (the mouse alone)
+                if (kit.CameraLockOn()) fault("free_not_free");
+                picture(L"lock_1_free");
+            }
+            if (t >= 1.5f) { kit.SetCameraLock(1); go(AtLock); }
+            return;
+        case AtLock:    // locked: the view comes round behind her; its height is left alone
+            if (t >= 2.f && once)
+            {
+                mLockOnce = 1;
+                row("locked", {{"her_turned", mLockHer}, {"view_turned", mLockView}, {"behind_her_after_s", mLockTook}, {"off_her_back", off()}, {"pitch_moved", cam.Pitch - mLockPitch}});
+                if (std::abs(off()) > .03f) fault("locked_view_not_behind_her");
+                if (mLockTook < 0 || mLockTook > 1.6f) fault("locked_view_slow_round");
+                if (std::abs(mLockHer) > .02f) fault("locked_she_turned");                // (it is the view that comes to her)
+                if (std::abs(cam.Pitch - mLockPitch) > .005f) fault("locked_view_height_moved");
+                if (!kit.CameraLockOn()) fault("locked_not_locked");
+                picture(L"lock_2_locked");
+            }
+            if (t >= 2.3f) go(AtMouse);
+            return;
+        case AtMouse:   // the mouse turns her, and the view with her
+            if (t >= .2f && t < .7f) mouse(2.f);
+            if (t >= 1.2f && once)
+            {
+                mLockOnce = 1;
+                row("mouse", {{"her_turned", mLockHer}, {"view_turned", mLockView}, {"most_off_her_back", mLockMost}, {"off_her_back", off()}});
+                if (!about(mLockView, 1.f, .08f)) fault("mouse_view_turn");
+                if (!about(mLockHer, 1.f, .08f)) fault("mouse_did_not_turn_her");
+                if (mLockMost > .2f) fault("mouse_view_left_her_back");
+                if (std::abs(off()) > .03f) fault("mouse_view_not_behind_her");
+            }
+            if (t >= 1.3f) go(AtTurn);
+            return;
+        case AtTurn:    // A turns her half round: the view goes with her, never far off her back
+            if (t < 1.f) session.ScriptedSteer = -1;
+            if (t >= 1.9f && once)
+            {
+                mLockOnce = 1;
+                row("turned", {{"her_turned", mLockHer}, {"view_turned", mLockView}, {"most_off_her_back", mLockMost}, {"off_her_back", off()}});
+                if (!about(mLockHer, -XM_PI, .2f)) fault("turn_her_turn");
+                if (std::abs(mLockView - mLockHer) > .06f) fault("turn_view_did_not_go_with_her");
+                if (mLockMost > .6f) fault("turn_view_fell_behind");
+            }
+            if (t >= 2.f) go(AtWalk);
+            return;
+        case AtWalk:    // W and the mouse: she goes where it turns her
+            if (t < .8f) session.ScriptedMove = 'W';
+            if (t >= .1f && t < .6f) mouse(-1.6f);
+            if (t >= 1.6f && once)
+            {
+                mLockOnce = 1;
+                const float went = std::hypot(p.Position.x - mLockFrom.x, p.Position.z - mLockFrom.z);
+                row("walked", {{"went_m", went}, {"her_turned", mLockHer}, {"view_turned", mLockView}, {"most_off_her_back", mLockMost}, {"off_her_back", off()},
+                               {"her_dy", p.Position.y - mLockFrom.y}});
+                if (went < 1.5f) fault("walk_she_did_not_go");
+                if (!about(mLockHer, -.8f, .1f)) fault("walk_mouse_did_not_turn_her");
+                if (!about(mLockView, -.8f, .1f)) fault("walk_view_turn");
+                if (mLockMost > .2f) fault("walk_view_left_her_back");
+                if (p.Position.y - mLockFrom.y < -3) fault("she_fell");
+            }
+            if (t >= 1.7f) go(AtMove);
+            return;
+        case AtMove:    // the mouse during a move of hers (a click): the view turns with it at once, and she faces it as it ends
+            if (t >= .2f && once) { mLockKeys.Lmb = true; mLockOnce = 1; }
+            if (t >= .25f && t < .55f) mouse(2.f);
+            if (t >= 1.8f && mLockOnce == 1)
+            {
+                mLockOnce = 2;
+                row("move", {{"played", mLockBusy ? 1.f : 0.f}, {"her_turned", mLockHer}, {"view_turned", mLockView}, {"off_her_back", off()}});
+                if (!mLockBusy) fault("move_did_not_play");
+                if (!about(mLockView, .6f, .12f)) fault("move_view_turn");                 // (the mouse's turn, and no spin of her move's)
+                if (std::abs(off()) > .05f) fault("move_she_does_not_face_the_view");
+            }
+            if (t >= 1.9f) go(AtFly);
+            return;
+        case AtFly:     // she takes wing (the game's take-off: 6 m up in 0.8 s)
+            if (once) { session.FreeFlightEnd = false; session.FreeFlightLandSpeed = 0; session.FreeFlightTakeoff = true; mLockOnce = 1; return; }
+            if (p.TraversalMode == DoorwaysPlayerTraversalMode::Flight && !p.IsGrounded && t >= 1.4f) go(AtFlown);
+            else if (t >= 6.f) { fault("did_not_take_off"); go(AtHorse); }
+            return;
+        case AtFlown:   // in flight: the mouse turns her, and D, the view with her
+            if (t >= .1f && t < .6f) mouse(2.f);
+            if (t >= .7f && t < 1.2f) session.ScriptedSteer = 1;
+            if (t >= 2.1f && once)
+            {
+                mLockOnce = 1;
+                const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight && !p.IsGrounded;
+                row("flying", {{"flying", flying ? 1.f : 0.f}, {"her_turned", mLockHer}, {"view_turned", mLockView}, {"most_off_her_back", mLockMost}, {"off_her_back", off()}});
+                if (!flying) fault("not_flying");
+                if (!about(mLockHer, 1.f + XM_PIDIV2, .2f)) fault("flying_her_turn");
+                if (std::abs(mLockView - mLockHer) > .06f) fault("flying_view_did_not_go_with_her");
+            }
+            if (t >= 2.2f) { Put(host, mLockHome, p.Yaw); go(AtHorse); }   // (Put ends her flight)
+            return;
+        case AtHorse:   // by her horse at its first stable (the first ring's), 2.6 m behind it; then on it
+        {
+            const int kind = RingHorse[0];
+            if (once)
+            {
+                if (t < .2f) return;
+                const EaglesAscent::RingStable* stable = nullptr;
+                for (const auto& s : mMap.RingStables) if (s.Ring == 0 && s.End == 0) stable = &s;
+                if (!stable || kit.HorseHome(kind) == -2) { fault("no_horse_at_its_stable"); go(AtFreeAgain); return; }
+                XMFLOAT3 spot{stable->Wait.x - std::sin(stable->Heading) * 2.6f, stable->Wait.y, stable->Wait.z - std::cos(stable->Heading) * 2.6f};
+                const auto top = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, spot.x, spot.z, spot.y - 3.f, spot.y + 3.f);
+                if (top.Hit) spot.y = top.GroundY;
+                Put(host, spot, stable->Heading);
+                mLockOnce = 1;
+                return;
+            }
+            if (mLockOnce == 1 && t >= 1.8f) { kit.RideKey(); mLockOnce = 2; }
+            if (mLockOnce == 2 && kit.Seated() && kit.RiddenHorse() == kind) { go(AtRide); return; }
+            if (t >= 12.f) { fault("not_on_her_horse"); go(AtFreeAgain); }
+            return;
+        }
+        case AtRide:    // on her horse: the mouse turns it (at its own rate, the view first), and D, the view with it
+            if (t >= .5f && t < .8f) mouse(2.f);
+            if (t >= 2.f && once)
+            {
+                mLockOnce = 1;
+                row("riding_mouse", {{"horse_turned", mLockHer}, {"view_turned", mLockView}, {"most_off_its_back", mLockMost}, {"off_its_back", off()}});
+                if (!kit.Seated()) fault("riding_not_seated");
+                if (!about(mLockView, .6f, .1f)) fault("riding_view_turn");
+                if (!about(mLockHer, .6f, .1f)) fault("riding_mouse_did_not_turn_her_horse");
+            }
+            if (t >= 2.1f && t < 2.6f) session.ScriptedSteer = 1;
+            if (t >= 3.8f && mLockOnce == 1)
+            {
+                mLockOnce = 2;
+                row("riding_keys", {{"horse_turned", mLockHer}, {"view_turned", mLockView}, {"most_off_its_back", mLockMost}, {"off_its_back", off()}});
+                if (mLockHer < .6f + .5f) fault("riding_d_did_not_turn_her_horse");
+                if (std::abs(mLockView - mLockHer) > .08f) fault("riding_view_did_not_go_with_it");
+            }
+            if (t >= 3.9f) { kit.GetOffHorse(world); Put(host, mLockHome, p.Yaw); go(AtFreeAgain); }
+            return;
+        default:        // free again: as at first
+            if (t >= .6f && once) { kit.SetCameraLock(0); mLockOnce = 1; mLockHer = mLockView = 0; mLockHerWas = p.Yaw; mLockViewWas = cam.Yaw; }
+            if (t >= .7f && t < 1.1f) session.ScriptedSteer = -1;
+            if (t >= 1.2f && t < 1.5f) mouse(1.5f);
+            if (t >= 1.8f && mLockOnce == 1)
+            {
+                mLockOnce = 2;
+                row("free_again", {{"her_turned", mLockHer}, {"view_turned", mLockView}});
+                if (!about(mLockHer, -.4f * XM_PI, .15f)) fault("free_again_her_turn");
+                if (!about(mLockView, .45f, .06f)) fault("free_again_view_turn");
+                if (kit.CameraLockOn()) fault("free_again_not_free");
+                finish();
+            }
+            return;
+        }
     }
 
     // The towers' test (CAUCASIAN_EAGLE_DEMO=18; EaglesAscentGame.h: TowerTest)
@@ -4422,7 +4784,7 @@ namespace CaucasianEagle
             mSaveTest = !named.empty();
             mSavePath = mSaveTest ? std::filesystem::path(named) : ResolveDoorwaysSettingsPaths().Player.parent_path() / AscentSaveFileName;
         }
-        mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+        mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
         if (mMap.Nests.empty()) return;
         std::ifstream in(mSavePath);
         if (!in) return;
@@ -4439,6 +4801,7 @@ namespace CaucasianEagle
             else if (word == "potions") in >> mSavedGrowth.Potions;
             else if (word == "gear") in >> mSavedGrowth.Gear;
             else if (word == "jar") { std::string id; if (in >> id) mSavedJars.push_back(id); }
+            else if (word == "left") { std::string id; if (in >> id) mSavedLeft.push_back(id); }   // (0.5.6: its potion stands there still)
             else if (word == "soul") { std::string id; if (in >> id) mSavedSouls.push_back(id); }
             // (0.5.3 and 0.5.4's "crystals" and "quest" lines, and a "place" line from before 2026-11-21: skipped)
             else std::getline(in, word);
@@ -4447,7 +4810,7 @@ namespace CaucasianEagle
         if (any && rules < 4)
         {   // a save from before her souls (0.5.3's and 0.5.4's gears by quests, 0.5.2's nine levels, or older): she starts
             // the climb again (the owner, 2026-11-29 and 2026-11-22)
-            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedSouls.clear();
+            mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
         }
         AscentGrowth::Clamp(mSavedGrowth);
     }
@@ -4459,7 +4822,8 @@ namespace CaucasianEagle
         std::filesystem::create_directories(mSavePath.parent_path(), ignored);
         std::ofstream out(mSavePath, std::ios::trunc);
         out << "# The Eagle's Ascent: the Eagle Nest she saved at (H there), her souls of the element she gathers (0.5.5), her potions,\n";
-        out << "# her gear (0 her own .. 3), the creatures she has beaten, the clay jars she has broken, the souls she has taken, as they were when she saved\n";
+        out << "# her gear (0 her own .. 3), the creatures she has beaten, the clay jars she has broken (left: its potion stands there still, 0.5.6),\n";
+        out << "# the souls she has taken, as they were when she saved\n";
         out << "rules 4\n";
         out << "nest " << mSavedNest << "\n";
         out << "souls " << mSavedGrowth.Souls << "\n";
@@ -4467,6 +4831,7 @@ namespace CaucasianEagle
         out << "gear " << mSavedGrowth.Gear << "\n";
         for (const auto& id : mSavedBeaten) out << "beaten " << id << "\n";
         for (const auto& id : mSavedJars) out << "jar " << id << "\n";
+        for (const auto& id : mSavedLeft) out << "left " << id << "\n";
         for (const auto& id : mSavedSouls) out << "soul " << id << "\n";
     }
 
@@ -4475,7 +4840,7 @@ namespace CaucasianEagle
         mSavedNest = station; mMap.Checkpoint = station;
         mSavedGrowth = mGrowth;
         if (mCreaturesOn) mSavedBeaten = mCreatures.MountainBeaten();
-        if (mWayside.Laid()) mSavedJars = mWayside.BrokenIds();
+        if (mWayside.Laid()) { mSavedJars = mWayside.BrokenIds(); mSavedLeft = mWayside.LeftIds(); }
         if (mStanding.Laid()) mSavedSouls = mStanding.TakenIds();
         WriteSave();
         if (quiet) return;
@@ -4488,7 +4853,7 @@ namespace CaucasianEagle
     {
         mGrowth = mSavedGrowth;
         mFormShown = AscentGrowth::Form(mGrowth);
-        if (mWayside.Laid()) mWayside.Restore(mSavedJars);
+        if (mWayside.Laid()) mWayside.Restore(mSavedJars, mSavedLeft);
         // her souls as saved: those she took since wait where they were again, those on their way to her are gone
         mSoulsFx.ClearGoing(); mSoulsOnWay = 0; mSoulsFull = 0; mSoulsFromSet = false; mSoulsShown = -1;
         if (mStanding.Laid()) mStanding.Restore(mSavedSouls, mSoulsFx);
@@ -4527,7 +4892,7 @@ namespace CaucasianEagle
         return -1;
     }
 
-    // Her souls (0.5.5): see EaglesAscentGame.h. Those she touches are taken and go into her, counted at once (a save made
+    // Her souls (0.5.5): see EaglesAscentGame.h. Those within her reach (0.5.6; her touch until then) are taken and go into her, counted at once (a save made
     // as they fly keeps them), her bar filling as each reaches her; full a moment, she becomes its element.
     void EaglesAscentGame::Souls(DoorwaysGameHost& host, float dt, bool alive)
     {
@@ -4538,12 +4903,9 @@ namespace CaucasianEagle
         if (mSoulsShown != element) { mSoulsFx.Restyle(element); mSoulsShown = element; }   // (those standing: of the element she gathers)
         const float tall = 1 + FormScale * static_cast<float>(AscentGrowth::Form(mGrowth));
         if (alive && mSoulsFromSet && !mStudio)
-        {   // her body's reach: on foot; in flight (her wings out, her legs trailing); on her horse (its body under her, she
-            // high on it: her feet are its)
-            float reach = .9f, below = .4f, above = 2.1f * tall;
-            if (kit.Riding()) { reach = 1.6f; above = 3.4f; }
-            else if (p.TraversalMode == DoorwaysPlayerTraversalMode::Flight) { reach = 1.3f; below = 1.f; above = 2.f * tall; }
-            for (const int i : mStanding.Touch(mSoulsFrom, p.Position, reach, below, above))
+        {   // those near her (0.5.6: within SoulTakeReach, 2 m; until then her body's touch), her way swept
+            const TakeReach take = ReachOf(kit.Riding(), p.TraversalMode == DoorwaysPlayerTraversalMode::Flight, tall);
+            for (const int i : mStanding.Touch(mSoulsFrom, p.Position, take.Across, take.Below, take.Above))
             {
                 const auto& pl = mStanding.Places()[static_cast<size_t>(i)];
                 if (pl.Key >= 0) mSoulsFx.Take(pl.Key);
@@ -4614,7 +4976,8 @@ namespace CaucasianEagle
 
     void EaglesAscentGame::Collect(const Wayside::Gain& gain)
     {   // what the jars she broke held (0.5.5): her souls, let out to fly into her (counted as they set out), and potions (she
-        // carries MaxPotions: one more is spilt)
+        // carries MaxPotions: one more stands where its jar stood until she has room for it, 0.5.6; Wayside::Strike has
+        // counted them so: gain.Left)
         auto& kit = GetNyxaraKit();
         if (gain.Jars > 0)
         {
@@ -4627,20 +4990,47 @@ namespace CaucasianEagle
             mSoulsFx.Release(gain.SoulsAt, gain.Souls, SoulElement());
             if (mGrowth.Gear < 3) { mGrowth.Souls += gain.Souls; mSoulsOnWay += gain.Souls; }
         }
-        const int potions = std::clamp(MaxPotions - mGrowth.Potions, 0, gain.Potions), spilt = gain.Potions - potions;
+        const int potions = std::clamp(MaxPotions - mGrowth.Potions, 0, gain.Potions);
         mGrowth.Potions += potions;
         if (potions > 0) { Sound::Play("world/gift", .7f, 0); kit.Effect(gain.At, {1.f, .35f, .4f, 1}, 24, 3.5f, .24f); }
+        else if (gain.Left > 0) Sound::Play("world/gift", .35f, 0);
         std::wstring what;
         if (potions > 0) what = L"+" + std::to_wstring(potions) + (potions == 1 ? L" potion" : L" potions");
-        if (spilt > 0) what += (what.empty() ? L"" : L"   ") + std::wstring(spilt == 1 ? L"a potion spilt: she carries five" : L"potions spilt: she carries five");
+        if (gain.Left > 0) what += (what.empty() ? L"" : L"   ") + std::wstring(gain.Left == 1 ? L"a potion left here: she carries five" : L"potions left here: she carries five");
         if (!what.empty()) kit.Notice(what.c_str(), 2.f);
         else if (gain.Jars > 0 && gain.Souls == 0) kit.Notice(gain.Jars == 1 ? L"Empty." : L"Nothing in them.", 1.2f);
+    }
+
+    // A potion she had no room for stands where its jar stood (Wayside, 0.5.6; the owner, 2026-11-29: "leave it on the ground so
+    // she can pick if she comes back"): hers as she comes near it with room for it, on foot, in flight or on her horse, as
+    // near as for her souls (ReachOf: 2 m) and her way swept each frame.
+    void EaglesAscentGame::LeftPotions(DoorwaysGameHost& host, bool alive)
+    {
+        const auto& p = host.World.MainPlayer; auto& kit = GetNyxaraKit();
+        if (!mWayside.Laid()) return;
+        const float gone = std::sqrt((p.Position.x - mPotionFrom.x) * (p.Position.x - mPotionFrom.x) + (p.Position.y - mPotionFrom.y) * (p.Position.y - mPotionFrom.y) +
+                                     (p.Position.z - mPotionFrom.z) * (p.Position.z - mPotionFrom.z));
+        if (alive && !mStudio && mPotionFromSet && gone <= AscentSouls::Jump && mGrowth.Potions < MaxPotions)   // (over Jump: she was put elsewhere)
+        {
+            const float tall = 1 + FormScale * static_cast<float>(AscentGrowth::Form(mGrowth));
+            const TakeReach take = ReachOf(kit.Riding(), p.TraversalMode == DoorwaysPlayerTraversalMode::Flight, tall);
+            XMFLOAT3 at{};
+            if (const int took = mWayside.TakeLeft(mPotionFrom, p.Position, take.Across, take.Below, take.Above, MaxPotions - mGrowth.Potions, at); took > 0)
+            {
+                mGrowth.Potions += took;
+                Sound::Play("world/gift", .7f, 0);
+                kit.Effect(at, {1.f, .35f, .4f, 1}, 24, 3.5f, .24f);
+                kit.Notice((L"+" + std::to_wstring(took) + (took == 1 ? L" potion" : L" potions")).c_str(), 2.f);
+                if (mTrace) Evidence(host.World, ("potions_taken_up_" + std::to_string(took)).c_str());
+            }
+        }
+        mPotionFrom = p.Position; mPotionFromSet = true;
     }
 
     void EaglesAscentGame::NewClimb(DoorwaysGameHost& host)
     {
         mSavedNest = 0; mSavedBeaten.clear(); mReached = 0;
-        mSavedGrowth = {}; mGrowth = {}; mFormShown = 0; mSavedJars.clear(); mSavedSouls.clear();
+        mSavedGrowth = {}; mGrowth = {}; mFormShown = 0; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
         if (mWayside.Laid()) mWayside.Restore({});
         mSoulsFx.ClearGoing(); mSoulsOnWay = 0; mSoulsFull = 0; mSoulsFromSet = false; mSoulsShown = -1;
         if (mStanding.Laid()) mStanding.Restore({}, mSoulsFx);

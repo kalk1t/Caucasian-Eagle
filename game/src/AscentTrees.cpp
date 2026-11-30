@@ -2,6 +2,7 @@
 #include "AscentTrees.h"
 
 #include "DoorwaysAsset/DoorwaysDMeshLoader.h"
+#include "DoorwaysLoading.h"
 #include "DoorwaysMaterialRuntime.h"
 #include "DoorwaysRuntimePathResolver.h"
 #include "Renderer.h"
@@ -97,6 +98,7 @@ namespace CaucasianEagle
         std::string line;
         while (std::getline(list, line))
         {
+            Doorways::LoadingTick();   // (the loading screen lives through this: DoorwaysLoading.h)
             if (line.empty() || line[0] == '#') continue;
             std::istringstream in(line);
             std::string first; in >> first;
@@ -196,6 +198,7 @@ namespace CaucasianEagle
         };
         while (std::getline(in, line))
         {
+            Doorways::LoadingTick();
             if (line.empty() || line[0] == '#') continue;
             std::istringstream s(line);
             std::string name; int v = 0, snow = 0; float x = 0, y = 0, z = 0, h = 0, yaw = 0, lx = 0, lz = 0;

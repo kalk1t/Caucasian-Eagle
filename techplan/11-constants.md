@@ -7,16 +7,28 @@
 - **Def** is where the value is defined, as `file:line`. Sections A to G were cited at v0.1.0 and their line numbers in `GameConstants.h` have since moved; section J was generated from the file at v0.2.0. Paths are under `game/src/` unless they start with `art/` or `engine/`.
 - **Config?** says how the value changes: "code" means a constant in source (edit, rebuild); "art" means a value in an art script (rerun the script and the asset pipeline); "player" means a setting the player changes in the game.
 - All values are [confirmed] by reading the cited line on 2026-11-10. Line numbers drift; the symbol name is the stable reference.
+- On 2026-11-29 every row that names a constant of `GameConstants.h` was compared with that file as released in 0.5.5 (commit `853d8a1`). The rows that differed were corrected and say what they were: `GameVersion`, `HeroBundle`, `MaxAttackers`, `SoarBank`, `FlightTakeoffSeconds`, `CameraMaxPitch`, `JournalKeyCount`. Sections A to J are the road's (`--road`) unless a row says otherwise; the Eagle's Ascent's own values are in the sections at the end, newest first after 0.5's.
+- Sections C to G cite `NyxaraKit.cpp`, `NyxaraHud.cpp` and the first body's art script as they were at v0.1.0. They were not compared again on 2026-11-29: `NyxaraKit.cpp` has 8,840 lines now and none of those line numbers holds. Sections C and G are records (see the line under each heading); in D, E and F a row is to be trusted only where its symbol is still in the file.
 
 ## A. Identity and content
 
 | Name | Value | Purpose | Def | Config? | Limits / dependencies |
 |---|---|---|---|---|---|
 | `GameTitle` | `"Caucasian Eagle"` | Window title | `GameConstants.h:9` | code | Also written in the installer script (`tools/installer/CaucasianEagle.iss`) |
-| `GameVersion` | `"0.5.1"` | Version | `GameConstants.h:40` | code | Read by `tools/package.ps1`; must match the git tag, the changelog and the numbers in `game/CaucasianEagle.rc` |
+| `GameVersion` | `"0.5.5"` | Version | `GameConstants.h` | code | Read by `tools/package.ps1`; must match the git tag, the changelog, the numbers in `game/CaucasianEagle.rc` and the installer script |
 | `UserDataFolder` | `"CaucasianEagle"` | Folder under `%LOCALAPPDATA%` for settings and saves | `GameConstants.h:11` | code | Changing it orphans existing players' settings and saves |
-| `StartSceneId` | `"RoadToAmirani"` | Scene loaded at start | `GameConstants.h:14` | code | `assets/Compiled/Scenes/<id>.dscene` must exist in the stage |
-| `HeroBundle` | `"Characters/Nyxara/EagleV1"` | Hero asset folder under `assets/Compiled` | `GameConstants.h:15` | code | Must contain the 31 clips listed in `Game::Prepare` |
+| `StartSceneId` | `"RoadToAmirani"` | The road's scene (`--road`); the Eagle's Ascent's is `AscentSceneId`, below | `GameConstants.h` | code | `assets/Compiled/Scenes/<id>.dscene` must exist in the stage |
+| `HeroBundle` | `"Characters/Nyxara/MixamoV1"` | Hero asset folder under `assets/Compiled`: her body built from Mixamo clips (two swords, wings, no bow), with her looks (`Looks.txt`). `"Characters/Nyxara/EagleV1"` until November 2026: that body is kept whole as `HeroBundleBefore` | `GameConstants.h` | code | Loaded by `NyxaraKit::LoadBody` in both games. `CAUCASIAN_EAGLE_HERO` (`HeroEnvironmentVariable`) names another bundle in `HeroBundleFolder` (`Characters/Nyxara`) |
+| `AscentSceneId` | `"MapA_EaglesAscent"` | The Eagle's Ascent's scene | `GameConstants.h` | code | `assets/Compiled/Scenes/MapA_EaglesAscent.dscene`, its mesh in `StaticMeshes/MapA_EaglesAscent` and its collision in `Collision/MapA_EaglesAscent` |
+| `AscentDataFile` | `"assets/Maps/EaglesAscent.txt"` | The Ascent's map data, with `.heights`, `.trees`, `.plants` and the two splat pictures beside it | `GameConstants.h` | data | Written by the Map Lab's builder; copied in by `tools/map-to-game.ps1` ([05-data.md](05-data.md)) |
+| `AscentCreaturesFile` | `"assets/Maps/EaglesAscent.creatures.txt"` | The Ascent's nests, bosses and creatures | `GameConstants.h` | data | Written by `art/map/ascent_creatures.py` from the map's data; without the file the Ascent has no creatures |
+| `AscentSaveFileName` | `"eagles-ascent.sav"` | The Ascent's save, beside the road's `journey.sav` | `GameConstants.h` | code | `CAUCASIAN_EAGLE_ASCENT_SAVE` (`AscentSaveEnvironmentVariable`) names another file, for a test |
+| `AscentSwitch`, `RoadSwitch` | `--eagles-ascent`, `--road` | Command-line words: since 0.5 the exe starts the Ascent unless the road is asked for | `GameConstants.h`; `EaglesAscentRequested` (`EaglesAscentGame.cpp`), `main.cpp` | code | Both are cut from the command line before the engine reads it |
+| `AscentEnvironmentVariable`, `RoadEnvironmentVariable` | `CAUCASIAN_EAGLE_ASCENT`, `CAUCASIAN_EAGLE_ROAD` | `ASCENT=1`: the Ascent; `ASCENT=0` or `ROAD=1`: the road. `CAUCASIAN_EAGLE_PILOT=1` (the road's test pilot) starts the road too | `GameConstants.h` | environment | |
+| `AscentLogEnvironmentVariable` | `CAUCASIAN_EAGLE_MAP_LOG` | Testing: the Ascent's evidence file (a test's other files are written beside it) | `GameConstants.h` | environment | Without it: `eagles-ascent-evidence.tsv` beside the game |
+| `AscentCreaturesEnvironmentVariable` | `CAUCASIAN_EAGLE_CREATURES` | `=0`: the Ascent without its creatures | `GameConstants.h` | environment | |
+| `StartScreenPicture` | `"assets/ui/Menu/StartScreen.png"` | The picture behind the start screen | `GameConstants.h` | art | Painted by `art/ui/build_start_screen.py` |
+| `PointerFile` | `"assets/ui/Cursor/Pointer.cur"` | The mouse pointer | `GameConstants.h` | art | Drawn by `art/ui/build_cursor.py`; engine `GameSession().Cursor` |
 | `DemoEnvironmentVariable` | `"CAUCASIAN_EAGLE_DEMO"` | `=1` starts the scripted showcase | `GameConstants.h:16` | code | |
 | Rig signature | `DoorwaysRig_v1_116d1b0e1935a8eb` | Identity of the hero skeleton | printed by the character pipeline; stored in the bundle | art | Changes whenever the skeleton changes |
 | Effects folder | `assets/Compiled/Effects/Nyxara` | Six effect textures | `NyxaraKit.cpp:238` | code | Start-up fails if a texture is missing |
@@ -32,21 +44,21 @@
 | `GlideLift`, `GlideLiftBoost` | 0.75, 1.0 | m | Height of her feet over the ground while she soars; with the wing boost | `GameConstants.h` | code | Presentation only |
 | `GlideLiftRate` | 2.6 | 1/s | How fast she rises to that height and settles from it | `GameConstants.h` | code | Lower = slower |
 | `SoarSway`, `SoarSwayRate` | 0.06, 1.3 | m, rad/s | Slow rise and fall on the air while soaring | `GameConstants.h` | code | |
-| `SoarBank` | 0.06 | rad per rad/s | Bank into a turn | `GameConstants.h` | code | Held under 0.42 rad |
+| `SoarBank` | 0.12 | rad per rad/s | Bank into a turn (0.06 when this table was first written) | `GameConstants.h` | code | Held under 0.42 rad |
 | `SoarClimbPitch` | 0.30 | rad | Nose up in a full climb, down in a full dive (free flight) | `GameConstants.h` | code | |
 | `SoarSpring`, `SoarDamping` | 30, 10 | | Spring of the lean and bank | `GameConstants.h` | code | Lower spring = slower, smoother |
 | `SoarBoostRate` | 1.35 | × | Wing clips play faster with the wing boost | `GameConstants.h` | code | |
 | `FlightSway`, `FlightSwayRate` | 0.11, 1.9 | m, rad/s | She rides up and down in flight (two rhythms, 0.7 and 0.3 of it) | `GameConstants.h` | code | Presentation only |
 | `FlightRock` | 0.035 | rad | Her body rocks in flight (pitch; roll 0.8 of it, slower) | `GameConstants.h` | code | Not during sword work |
 | `FlightGroundLift` | 0.8 | m | She hovers this high when she is on the ground in flight | `GameConstants.h` | code | Presentation only: collision is at the ground |
-| `FlightTakeoffHeight`, `FlightTakeoffSeconds` | 6, 3 | m, s | R on the ground: she rises this far in this time | `GameConstants.h` | code | Engine `FreeFlightTakeoffHeight`, `FreeFlightTakeoffSeconds` |
-| `FlightLandReach` | 6 | m | Height over the ground or a roof within which R lands her | `GameConstants.h` | code | |
+| `FlightTakeoffHeight`, `FlightTakeoffSeconds` | 6, 0.8 | m, s | Her take-off, in both games: Space held 1 s on foot (`NyxaraKit::FlightHoldSeconds`), and she springs this far up in this time, fastest off the ground (engine `FreeFlightTakeoffSprung`), climbing on while Space is held. 3 s at one speed, on R, until 0.5.4 (the owner, 2026-11-26: "can she start flying up right away after 1sec") | `GameConstants.h` | code | Engine `FreeFlightTakeoffHeight`, `FreeFlightTakeoffSeconds`, `FreeFlightTakeoffSprung` |
+| `FlightLandReach` | 6 | m | The road: height over the ground or a roof within which R lands her. On the Eagle's Ascent R lands her from any height, sinking at 6 m/s (`LandSpeed`, `EaglesAscentGame.cpp`) | `GameConstants.h` | code | |
 | `FlightLandSeconds`, `FlightLandMinSpeed` | 3, 0.05 | s, m/s | The change from flying to walking on R: its time; the slowest she sinks | `GameConstants.h` | code | She sinks at height / time left |
-| `FootSpeed`, `FootRunSpeed` | 3.2, 5.4 | m/s | On foot: an easy jog; running with Shift | `GameConstants.h` | code | Both over 3 m/s, so the engine plays Run (authored 4.6 m/s) at 0.70 and 1.17 of its pace |
+| `FootSpeed`, `FootRunSpeed` | 3.2, 5.4 | m/s | On foot, as made: an easy jog; running with Shift. Since 0.5.4 the game multiplies her paces by `FootPace` (3): W 9.6, Shift 16.2 m/s (see *The Eagle's Ascent 0.5.4* below) | `GameConstants.h` | code | The engine's `FastMultiplier` is `FootRunSpeed / FootSpeed` on foot |
 | `RoofStep` | 0.5 | m | She steps up onto a building's surface this far above her feet; lower than this under it, its wall stops her | `GameConstants.h` | code | |
 | `RoofGrid` | 96 | cells | Side of a building's top-height map (`Journey::Model::Top`) | `GameConstants.h` | code | Built at load from the mesh of every model under `Cities/` |
 | `FlightSteerGain` | 1 | | Climb or dive angle per radian of camera pitch away from `CameraPitch` | `GameConstants.h` | code | |
-| `FlightCeiling` | 45 | m | How far above the ground (or roof) under her free flight can climb; `Journey` gives the engine the difference to the take-off height every frame | `GameConstants.h` | code | Engine `FreeFlightCeiling` |
+| `FlightCeiling` | 45 | m | The road: how far above the ground (or roof) under her free flight can climb; `Journey` gives the engine the difference to the take-off height every frame. The Eagle's Ascent has no ceiling (`EaglesAscentGame::Prepare` sets `FreeFlightCeiling` 0) | `GameConstants.h` | code | Engine `FreeFlightCeiling` |
 | `DeathSeconds` | 3.5 | s she lies where she fell before the game asks the engine for the respawn (the engine's own delay is 3) | `GameConstants.h` | code | |
 | `RageCrySeconds` | 2.5 | s | Least time between two of her cries of fury on kills | `GameConstants.h` | code | |
 | `FlyEnvironmentVariable` | `"CAUCASIAN_EAGLE_FLY"` | | Testing, with the pilot: R at 4 s, Space held 8 to 9 s (she climbs), pushed onto the ground 10 to 14 s, R at 16 s; logs `[FLY]` lines; 2 also holds the pilot still | `GameConstants.h` | environment | |
@@ -75,10 +87,12 @@
 | `BowAimZoom` | 0.20 | | The camera's field of view narrows by this part while she aims (engine: `MainCamera.FieldOfViewY`) | `GameConstants.h` | code | |
 | `BowAimFriction` | 0.55 | | With the mark on a creature the look scale is multiplied by this again | `GameConstants.h` | code | |
 | `BowPoseSeconds` / `BowClipEnd` | 0.45 / 0.2 | s | She keeps the bow up after an arrow / the length of `BowShot` | `GameConstants.h` | code | |
-| `CameraMinPitch` / `CameraMaxPitch` | −1.2 / 0.45 | rad | View pitch limits | `GameConstants.h:28-29` | code | |
+| `CameraMinPitch` / `CameraMaxPitch` | −1.2 / 1.05 | rad | View pitch limits (the highest look-up 0.45 until 0.5.3) | `GameConstants.h` | code | |
 | Orbit floor | −0.04 | rad | Orbit never rises above this pitch, so the camera stays over the floor | `engine/src/DOORWAYS/DoorwaysGame.h` `CameraOrbitMaxPitch` | code (engine default) | |
 
 ## C. Actions (`Acts` table, `NyxaraKit.cpp:46-61`)
+
+*A record of the first kit (the body before, to 0.4): none of these actions and clips is in `NyxaraKit.cpp` at 0.5.5. Her sword strings now are `LeftChain` (three cuts) and `RightChain` (four), her skills F and Q, her shield E: their values are in the sections on the Eagle's Ascent below and in [04-components.md](04-components.md), 7.3.*
 
 Rate is clip seconds per real second. End and hit times are in clip seconds. Real duration = End ÷ Rate.
 
@@ -103,6 +117,8 @@ Rate is clip seconds per real second. End and hit times are in clip seconds. Rea
 Hit times were measured from the hand-speed peaks of each authored clip. If a clip is re-authored, its hit times must be re-measured.
 
 ## D. Combat rules
+
+*Written for the first kit. `SkillCooldown` is still 4, 7 and 9 s (F the slide; V and C are off in the game). The rows on Talon Dash, Feather Cyclone, the combos after a skill, the barrier held and the swap are of moves that are no longer in the kit: her shield is 3 s with 7 s of rest (`ShieldSeconds`, `ShieldRestSeconds`).*
 
 | Name | Value | Units | Purpose | Def | Config? | Limits / dependencies |
 |---|---|---|---|---|---|---|
@@ -239,6 +255,8 @@ Art build values for the mountain (`art/mountain/build_mountain.py`): footprint 
 
 ## G. Art build values (`art/nyxara/blender/assemble.py`)
 
+*A record: `assemble.py` built the first body (`EagleV1`) and was taken out of the repository on 2026-11-17 (`art/README.md`). These values are in no file now.*
+
 | Name | Value | Purpose | Def | Config? |
 |---|---|---|---|---|
 | `FPS` | 30 | Clip frame rate | `assemble.py:10` | art |
@@ -286,7 +304,7 @@ Art build values for the mountain (`art/mountain/build_mountain.py`): footprint 
 | `EmberSeconds` | 20 | Soul Ember duration | `GameConstants.h:40` | code |
 | `EmberDamage` | 1.5 | Nyxara's damage multiplier while it burns | `GameConstants.h:41` | code |
 | `MercySeconds` | 1.0 | After a hit she cannot be hurt again for this long (a crowd cannot kill her in one moment) | `GameConstants.h:42` | code |
-| `MaxAttackers` | 2 | Ordinary creatures that may wind up a blow at the same time | `GameConstants.h:43` | code |
+| `MaxAttackers` | 3 | Ordinary creatures that may wind up a blow at the same time (2 when this table was first written) | `GameConstants.h` | code |
 | `PotionHeal` | 35 | Health from a potion (chests give potions, not health) | `GameConstants.h` | code |
 | `ArenaHeal` | 30 | Health for winning an arena | `GameConstants.h:47` | code |
 | `WaveHeal` | 20 | Health when a wave is beaten and another comes | `GameConstants.h:48` | code |
@@ -335,7 +353,7 @@ Cities and maps (`GameConstants.h`, section "the seven cities"; all code-only):
 | `FleeceGoldScale` | 2 | Kutaisi: chest gold, times this |
 | `SeaWindFeathers` | 3 | Batumi: Eagle Feathers given |
 | `SvanSteelDamage` | 1.25 | Mestia: damage dealt, times this |
-| `JournalKeyCount` | 12 | Keys `UpdateJournal` watches (F1, paging, scrolling, M) |
+| `JournalKeyCount` | 15 | Keys `UpdateJournal` watches: F1, A, Left, D, Right, W, Up, S, Down, PageUp, PageDown, M, I, Enter, Space (12 when this table was first written) |
 
 Creature skeletons: hip line, neck line and arm distance per model are in the `MODELS` table of `art/monsters/rig_models.py`; band count 50 and run gap 0.035 of the height in the same file. Joint angles of every movement are in `BuildCreaturePalette` (`CreatureRig.cpp`), next to the code that uses them.
 
@@ -455,6 +473,22 @@ None of these has been tuned by play.
 | `AscentBossCrystals` / a creature's `Cost` | 25 / 1 to 10 | crystals | What a beaten creature left on the mountain (gone in 0.5.5: they leave nothing) | `GameConstants.h`, `Journey.cpp` (`KindCrystals`) | code | 60 (`BossCrystals`, still the road's) until 0.5.2 |
 | A potion over five | 1 | crystal | A potion found with five carried (since 0.5.5 spilt) | `EaglesAscentGame::Collect` | code | |
 
+## The Eagle's Ascent 0.5.6 (2026-11-29 and 30; not released)
+
+| Name | Value | Unit | What it sets | Where | Kind | Why |
+|---|---|---|---|---|---|---|
+| `GameVersion` | "0.5.6" | | The version on the start screen and in the program's file | `GameConstants.h`, `CaucasianEagle.rc`, `tools/installer/CaucasianEagle.iss` | code | |
+| `SoulTakeReach` | 2.0 | m | How near her a standing soul is hers, across the ground from her feet, on foot or flying; and a potion left on the ground | `GameConstants.h` | code | The owner: "souls should be collected when chracter is near soul 1-2 meter" (her touch until 0.5.5: 0.9 m on foot, 1.3 m flying) |
+| `SoulTakeReachRiding` | 2.4 | m | The same on her horse, from its middle under her | `GameConstants.h` | code | Its body is that much longer than hers (1.6 m until 0.5.5) |
+| `ReachOf`: under and over her feet | 1.0 and 2.1 x her size + 0.5 (on foot); 1.5 and 2 x her size + 0.5 (flying); 1.0 and 3.9 (riding) | m | How far under and over her feet a soul or a left potion may hang and still be hers | `EaglesAscentGame.cpp` | code | A standing soul hovers 1.15 m over its ground |
+| `LockFaceRate` | 900 | degrees/s | The camera locked: her fastest turn to where the mouse has turned the view (half a turn in a fifth of a second) | `GameConstants.h` | code | The owner: "i want locked to give mouse handle the direction which way nyxara turns" |
+| `LockEase` | 9 | 1/s | The camera locked: how quickly the view comes round behind her as A, D or a move of hers turns her (A or D held, half a turn a second: she is seen from a third of a radian aside) | `GameConstants.h` | code | |
+| `LockTurnRate` | 3.6 | rad/s | The view's fastest turn after her (a move that turns her right round at a creature: behind her again within a second) | `GameConstants.h` | code | |
+| `CameraLock` | false | | The player's camera: free at first | The engine's `DoorwaysControlPreferences`; `PlayerPreferences.ini` | player setting | The owner: "free mode will be as it is now" |
+| `FlaskSize` | 0.9 | | A left potion's flask: 0.54 m tall with its cork | `Wayside.cpp` | code | To be seen in the grass |
+| `StartScreen::LoadingSteps` | 15.5 for the Ascent, 8 for the road, step by step | s | The loading bar's measure at a computer's first start | `StartScreen.cpp` | code | Measured 2026-11-29 (`tools/load-test.ps1`, a warm disk); after the first start the computer's own times (`StartTimes.<scene>.txt`) |
+| A loading frame | 30 a second at most; a tick looks every 4 ms | | How often the loading screen is drawn while the program loads | The engine's `AppGame.cpp` (`LoadingFrame`), `DoorwaysLoading.h` (`LoadingTick`) | code | |
+
 ## The Eagle's Ascent 0.5.5: her souls (2026-11-29)
 
 | Name | Value | Unit | What it sets | Where | Kind | Why |
@@ -471,18 +505,65 @@ None of these has been tuned by play.
 | `SoulVitals` | 2 | | Her bars: RINGS (`NyxaraHudState::VitalsStyle`) | `GameConstants.h` | code | The owner: "bar second is choosen" |
 | `SoulsBecomeAfter` | 0.9 | s | Her bar full that long before she becomes its element | `GameConstants.h` | code | As in the lab |
 | `AscentSouls::Hover` | 1.15 | m | A standing soul over the ground | `AscentSouls.h` | code | |
-| Her reach | 0.9 (1.3 flying, 1.6 on a horse) | m | How near a standing soul she must come (swept from one frame to the next) | `EaglesAscentGame::Souls` | code | |
+| Her reach | 0.9 (1.3 flying, 1.6 on a horse) | m | How near a standing soul she must come (swept from one frame to the next). Since 0.5.6: `SoulTakeReach`, above | `EaglesAscentGame::Souls` | code | |
 | Standing, far glow | 70 (85 to go), 450 | m | Within 70 m a soul stands, drawn whole; further, a small glow to 450 m | `AscentSouls.cpp` | code | |
 | On a tower's top | 0.9, down to 0.45 on a small top | m | The least between two | `AscentSouls.cpp` (`TowerApart`) | code | The fire towers' tops are 3 to 4 m2 |
 
-## The Eagle's Ascent 0.5.3: her gears and quests (2026-11-22)
+## The Eagle's Ascent 0.5.4 (2026-11-25 to 2026-11-29; committed, released in 0.5.5)
+
+Values read from the sources of 0.5.5 (commit `853d8a1`). `GameConstants.h` unless the *Where* column names another file; the kit's are in the unnamed namespace at the top of `NyxaraKit.cpp`.
+
+| Name | Value | Unit | What it sets | Where | Kind | Why |
+|---|---|---|---|---|---|---|
+| `FootPace` | 3 | x | Her paces on foot, times as made: W 9.6 m/s, Shift 16.2, Ctrl 5.0, backward 3.75 (`BackSpeed` 1.25 as made) | `GameConstants.h`; `NyxaraKit::SetFootPace` | code | The owner, 2026-11-26: "i want try her walk to be 3x faster" |
+| `GaitStyle` | 4 | | Her way of going on foot: SHADOW DASH (0: her stride as made; 1 to 8: the eight ways made for the Character Lab, key J) | `GameConstants.h`; `NyxaraKit::SetGaitStyle` | code | The owner: "i like 4th walk style - i like the speeded up also - implement it ingame" |
+| `FootStep` | 0.075 | m | Her going on foot is made in pieces of this length (engine `LongMovePiece`), her height set on the ground each reaches | `NyxaraKit.cpp` | code | In one piece her run fell behind the ground on slopes over about 18 degrees and stopped |
+| `FlightStyle` | 1 | | Her way of flying: EAGLE, posed by code from her skeleton in place of her three flight clips (0: the clips as made; 1 to 10: the ten ways posed by code, key O in the Character Lab) | `GameConstants.h`; `NyxaraFlight.h`, `NyxaraKit::SetFlightStyle` | code | The owner, 2026-11-27: "i like 1st most - so implement it ingame" |
+| `FlightHoldSeconds` | 1 | s | Space held this long on foot takes her up (a tap jumps) | `NyxaraKit.h` | code | The owner, 2026-11-21 |
+| `FlightRefillSeconds`, `FlightLeastShare` | 20, 0.1 | s, share | Her wings fill again on the ground in 20 s; she can take off with a tenth of them | `NyxaraKit.h` | code | How long they carry her: `GearFlightSeconds` (`NyxaraKit::SetFlightSeconds`) |
+| `FlightBodyRadius`, `FlightBodyMiddle` | 0.65, 1.05 | m | Her body in flight: a ball of this radius round the point this high over her feet, kept out of every face of the map's collision | `GameConstants.h`; engine `GameSession().FlightBodyRadius` | code | The owner, 2026-11-27: "she goes through stairs and some walls as on map also in caves". `CAUCASIAN_EAGLE_FLIGHT_BODY=0`: off |
+| `JumpClimbStep`, `JumpClimbGap`, `JumpClimbMost`, `JumpClimbSteps` | 0.5, 1, 1.25, 40 | m, m, x, steps | A jump up rising ground: the ground ahead followed 0.5 m at a time (a gap of 1 m at most passed over), its climb added to her jump, at most 1.25 of the jump's own speed | `NyxaraKit.cpp` (`GroundClimbAhead`) | code | The owner, 2026-11-27: "jump needs to be fixed while going up on stairs". `CAUCASIAN_EAGLE_JUMP_CLIMB=0`: off |
+| `EaglesAscent::JumpSpeed` | 9.5 | m/s | Her jump on the Ascent (a real jump: `NyxaraKit::SetRealJump`) | `EaglesAscent.h` | code | |
+| `SlidePace`, `SlideFar` | 1.5, 2.1 | x | F, her slide, a dash: the clip (1.53 s and 6.2 m as made) played at 1.5 times its speed (1.04 s) and carried 2.1 times its way (13.1 m) | `NyxaraKit.cpp` | code | The owner: "i want f to be 3x faster and 3x longer distance to dash", then "0.7x of the current distance" |
+| `SlideWide`, `SlideCutEvery`, `SlideCutsMost`, `SlideDamage` | 1, 1.1, 4, 35 | m, m, cuts, damage | What her slide passes within 1 m (and the creature's own width) is cut, and again for every 1.1 m she goes on within that reach, four times at the most, 35 a cut | `NyxaraKit.cpp` | code | By her way, not by the clock |
+| `SlideTell`, `SlideStep`, `SlidePut` | 0.5, 0.15, 12 | m | The game is told of a blow round her every 0.5 m of a slide (the jars break); the slide is moved in pieces of 0.15 m (engine `LongMovePiece`); 12 m or more between two frames is no slide: she was put there | `NyxaraKit.cpp` | code | |
+| `SkillCooldown` | 4, 7, 9 | s | F, V, C (V and C are not in the game since 0.5.2) | `NyxaraKit.cpp` | code | |
+| `SoulFar`, `SoulOutFrom`, `SoulOutTo` | 6, 0.04, 0.26 | m, s, s | Q, her soul (THREAD STEP): she is thrown 6 m on between 0.04 and 0.26 s of its leaving | `NyxaraKit.cpp` | code | The owner: "she moves forward with 5-7 meter" |
+| `SoulBackLeast`, `SoulBackPer`, `SoulBackShortest`, `SoulBackMost` | 0.55, 0.05, 0.7, 1 | s, s/m, s, s | Her way back to her soul: 0.55 s and 0.05 s a metre apart, 0.7 to 1 s | `NyxaraKit.cpp` | code | The owner: "she flies back fast along the strings in about a second" |
+| `SoulCooldownSeconds`, `SoulPutAway` | 15, 25 | s, m | Q rests 15 s after it is over; put more than 25 m from where the kit last left her (a nest, the start), she lets her soul go | `NyxaraKit.cpp` | code | The owner: "give it a 15second cooldown for a skill" |
+| `GearFlairStyle` | 6 | | How her gears fight: her three in one (the Character Lab's seventh): left click a sharp move, right click a heavy one, the other button without a pause a flowing one; STONE WHEEL, FORGE DANCE, GLACIER WHEEL | `GameConstants.h`; `AscentGrowth::GearFlair`, `NyxaraKit::SetFlair` | code | The owner, 2026-11-27: "i like 7th combos the most - take that and implement in game as it is for base , then windy fire and ice nyxaras , also keep the combo counter ingame also" |
+| A flair's pace | 0.85, 0.6, 0.75 | x | A move of the sharp, heavy and flowing way, of the speed it was made at (her own cuts in it: 1.15, 0.9, 1) | `NyxaraFlair.cpp` (`Info::Pace`, `CutPace`) | code | |
+| `ComboWindow` | 0.4 | s | After a move's end the other button still goes on with the string (divided by the move's pace) | `NyxaraKit.cpp` | code | |
+| Finishing kills | 0.5; 4 of 10; 3 s; 5.5 m | | A blow that would kill a creature within `FinishReach` of her (its width counted; no more than `FinishHigh`, 1.6 m, over or under her feet), with her on foot, dooms it one time in two (`NyxaraKit::SetFinishChance`, `mFinishChance`); the four finishing kills kept of the ten made (`Kept`: Reaper's Wheel, Mountain Breaker, Tempest Flurry, Headsman); a doomed creature she does not finish falls by itself after `DoomSeconds` | `NyxaraKit.h`, `NyxaraKit.cpp` | code | The owner, 2026-11-26: "make finishing kill of each monster randomly with 50% chance of happening" |
+| `CameraPivotLagMost` | 1.0 | m | The camera's pivot is never further from her height than this | `GameConstants.h`; engine `CameraPivotLagMost` | code | Her slide up a steep slope left it up to 2.9 m behind. `CAUCASIAN_EAGLE_PIVOT_LAG=0`: no limit |
+| `EaglesAscent::LongStep`, `ShortStep` | 0.35, 0.2 | m | A step on foot longer than 0.35 m between two frames is gone over in steps of 0.2 m by the caves' walls, the trees' hold and the rules at rock | `EaglesAscent.h` | code | `CAUCASIAN_EAGLE_LONG_STEPS=0`: off |
+| `RingHorse` | 2, 4, 5 | kind | The horse of the first, second and third ring: the Karabakh (the CAUCASIAN HORSE), the fire horse, the frost horse | `EaglesAscentGame.h` | code | The owner, 2026-11-27: "each horse only walk one round path" |
+| A ring horse's gallop | 33.33 | m/s | 120 km/h, the canter half of it; the three alike but for their looks | `NyxaraHorse.cpp` (`Kinds`) | code | The owner, 2026-11-28: "make them all three share everything - and set their speed on 120km/h" |
+| `MountReach`, `MountSeconds`, `DismountSeconds` | 3.6, 0.75, 0.6 | m, s, s | How near a horse G gets her up on it; getting up and down | `NyxaraHorse.cpp` | code | |
+| `RingBeyond`, `EndAside`, `EndUnder`, `StableNear` | 6, 30, 15, 24 | m | A ridden horse goes 6 m beyond a stable at its ring's end, and that end holds within 30 m aside and 15 m under its way; within 24 m of a stable's waiting place G leaves it there | `NyxaraHorse.cpp` | code | `StableNear` 16 until the ways were made three times as wide (2026-11-29) |
+| `LeapAskAhead`, `LeapAskPace`, `LeapAskFor` | 7, 2, 1.5 | m, m/s, s | A leap asked within 7 m of a gap of its way, at 2 m/s or more, is taken at the gap's brink within 1.5 s | `NyxaraHorse.cpp` | code | |
+| `LeapLand`, `LeapAir`, `LeapFall`, `LeapCarry` | 7, 2, 0.4, 2 | m, s, x, m | A leap over a gap is aimed at the way 7 m past its far side, 2 s in the air at most; the fall eased to 0.4 until it is 2 m under where it left the ground | `NyxaraHorse.cpp` | code | The owner: "horses should be jump up at least 40-50m gaps" |
+| `FallFree`, `FallHome`, `FallHomeSeconds` | 6, 40, 4 | m, m, s | A horse fallen more than 6 m cannot carry her (G gets her off it in the air); fallen more than 40 m, or 4 s, it is back at its stable | `NyxaraHorse.cpp` (`CannotCarry`) | code | 2026-11-29: over a brink a horse goes, and falls |
+| `CityFolk::KindCount`, `WakeRange`, `DrawRange`, `ShadowRange`, `MeetRange` | 15; 320, 150, 45, 3.5 | kinds; m | The townspeople: fifteen people; they move while she is within 320 m, are drawn within 150 m of the camera, cast shadows within 45 m, and turn to her within 3.5 m | `CityFolk.h` | code | `CAUCASIAN_EAGLE_FOLK=0`: none |
+| `TowerTurnRate`, `TowerTurnRun`, `TowerTurnWalk` | 2.4, 3.2, 1.4 | rad/s | On a tower's stair: the most she goes round its axis (W, Shift, Ctrl) | `GameConstants.h`; `EaglesAscentGame::TowerStairs` | code | The owner, 2026-11-28: "the towers i want to be enterable and make circle stairs in each to walk up" |
+| `TowerLine`, `TowerRoomSpeed` | 0.6, 3.5 | share, m/s | Her line up the stair, of the tread's width out from the newel; her pace on a tower's floors | `GameConstants.h` | code | |
+| `TowerCamera`, `TowerPivotLift`, `TowerCameraClear`, `TowerCameraLeast`, `TowerNearZ` | 2.2, 0.55, 0.15, 0.9, 0.06 | m | In a shaft: the camera at most 2.2 m behind her, its pivot raised as far as 0.55 m, kept 0.15 m from the stair as drawn but no nearer her than 0.9 m for it, its near plane 0.06 m (0.25 outside) | `GameConstants.h` | code | |
+| `TowerPitch`, `TowerPitchLeast`, `TowerPitchMost` | -0.55, -1.0, 0.25 | rad | On the stair the view eases to -0.55 (looking down at the steps); kept between -1.0 and 0.25 in a shaft | `GameConstants.h` | code | |
+| `TowerStepUnder`, `TowerTopSlab`, `TowerHeadroom` | 0.26, 0.30, 2.3 | m | A tower's stair as `testing/MapLab/towerinside.py` draws it: a step's underside, the top floor's slab, the opening over the stair's last 2.3 m | `GameConstants.h` | code | Must match the builder's `STEP_UNDER`, `TOP_SLAB`, `HEADROOM` |
+| Frames a second, at most | 30, 60, 120, none; 60 at first | frames/s | The player's limit (Settings); kept as `FrameRateLimit` in `PlayerPreferences.ini` (0: none) | `Settings.cpp` (`Limits`); engine `DoorwaysGraphicsPreferences::FrameRateLimit`, `App::HoldFrameRate` | player | The owner, 2026-11-26: "can we add settings where player choose between 30/60/120 and unlimited fps?" An unattended run has none unless `CAUCASIAN_EAGLE_FRAME_LIMIT=<n>` (-1: the player's own) |
+| The creatures' waking (`MountainWake`, `MountainSleep`, `MountainGiveWay`) | 110, 150, 70 | m | A group wakes within 110 m of her and sleeps beyond 150 m; a calm group further than 70 m gives way to a nearer one | `Journey.cpp` | code | With `MountainMostAlive` (3, `Journey.h`): the owner, 2026-11-19, "at the same time you may only spawn 3 monsters" |
+| `MountainSight`, `MountainBossSight`, `MountainLeash`, `MountainBossLeash` | 20, 34, 45, 70 | m | A waiting creature sees her within 20 m and its own height (a boss: 34 m); a group follows her 45 m from its place (a boss: 70 m) | `Journey.cpp` | code | |
+| `MountainPace`, `MountainMend`, `MountainLoseAfter` | 0.32, 0.12, 2.5 | share, share/s, s | A patrol walks its stretch at 0.32 of its speed (going home: twice that); a calm creature mends 0.12 of its health a second; with her out of its reach for 2.5 s it goes home | `Journey.cpp` | code | |
+| `EaglesAscent::StationReach`, `NestReach` | 22, 2.3 | m | How near a station, and a nest, makes it hers | `EaglesAscent.h` | code | H saves within `NestReach` of a nest |
+
+## The Eagle's Ascent 0.5.3: her gears (2026-11-22; its quests and crystals, in the game in 0.5.3 and 0.5.4, are gone in 0.5.5)
 
 | Name | Value | Unit | What it sets | Where | Kind | Why |
 |---|---|---|---|---|---|---|
 | `GearFlightSeconds` | 10, 15, 22, 30 | s | Her flight in her own gear and in gears 1 to 3 | `GameConstants.h` | code | The owner's 10 s at first and 30 s at the end kept |
 | `GearDamage` | 1, 1.6, 2.3, 3.2 | x | Her blows | `GameConstants.h` | code | The last as strong as 0.5.2's level 9 with her form |
 | `GearTaken` | 1, 0.8, 0.6, 0.3 | x | Blows she takes | `GameConstants.h` | code | The same |
-| `GearAttackPace` | 0.5 | x | Her attacks and skills in the game (the Character Lab's trial pace) | `GameConstants.h` | code | The owner: "effects and half speed" |
+| `GearAttackPace` | 0.5 | x | Her skills in the game, and her attacks where her gear's flair is off (the Character Lab's trial pace). Since 0.5.4 a move of her flair plays at its own way's pace (`NyxaraFlair`: sharp 0.85, heavy 0.6, flowing 0.75) and her slide at `SlidePace` | `GameConstants.h` | code | The owner: "effects and half speed" |
 | `CrystalNests` | 3, 6 | nest | Where wind crystals ended and fire ended (ice beyond); gone in 0.5.5 | `GameConstants.h` | code | Ledger: wind 130, fire 297, ice 545 |
 | Quests | 3, 6, 9; prices 38, 131, 182 crystals a set | | Her quests, a set a time; gone in 0.5.5 | `AscentQuests.cpp` (removed) | code | |
 | `CameraMaxPitch` | 1.05 | rad | Highest look-up (was 0.45) | `GameConstants.h` | code | The owner: "look up all up" |
@@ -502,8 +583,8 @@ None of these has been tuned by play.
 | `AROUND_EVERY` | 150, 400 | m | Between two groups around the way | `ascent_creatures.py`, `EaglesAscent::PlaceAround` (`AroundGap`) | data, code | The owner's; the game allows 140 m where no ground is farther |
 | `AroundReach`, `Out`, `Edge` | 120; 9 to 30; 4.5 | m | How far along the way a group's place may move; how far out from the way's middle it stands; where the walk out begins | `EaglesAscent.cpp` (`PlaceAround`) | code | |
 | `AROUND_CLEAR`, `AROUND_BOSS` | 60, 100 | m | No group around the way that near a nest or a boss | `ascent_creatures.py`, `EaglesAscent.cpp` | data, code | |
-| `OtherClear`, `WayMargin` | 26, 8 | m | A group around the way: no other group's place nor a peopled cave's mouth within 26 m of its place across the ground; from where its path leaves the way it is nearer than any other group by 8 m, and no group further up the way (or in a cave) is within 26 m of there | `EaglesAscent.cpp` (`PlaceAround`); checked by the crystals' ledger | code | So it is a fight of its own and wakes first (the creatures' tours, 2026-11-21); 26 m: more than the tallest creature sees, `MountainSight` and a Devi's 5.2 m. 40 m left 10 of 20 placed, 30 m 17; 26 m where its path leaves the way from every group, below it too, 17 of 19 |
-| `CaveRoom` | 100 | m | A group around the way and a cave's group that are more than the three alive at once (`MountainMostAlive`) together: their places this far apart | `EaglesAscent.cpp` (`PlaceAround`); checked by the crystals' ledger | code | `MountainGiveWay` (70 m), more than the tallest creature sees and a group's spread: wherever she fights the one, the other is calm farther than 70 m from her and gives way. Nearer, the one awake first holds the three places and the other never wakes (the creatures' tour, 2026-11-21: around-4374, three, beside cave-14, two) |
+| `OtherClear`, `WayMargin` | 26, 8 | m | A group around the way: no other group's place nor a peopled cave's mouth within 26 m of its place across the ground; from where its path leaves the way it is nearer than any other group by 8 m, and no group further up the way (or in a cave) is within 26 m of there | `EaglesAscent.cpp` (`PlaceAround`); checked by the ledger (`CAUCASIAN_EAGLE_DEMO=8`; since 0.5.5 the souls' ledger) | code | So it is a fight of its own and wakes first (the creatures' tours, 2026-11-21); 26 m: more than the tallest creature sees, `MountainSight` and a Devi's 5.2 m. 40 m left 10 of 20 placed, 30 m 17; 26 m where its path leaves the way from every group, below it too, 17 of 19 |
+| `CaveRoom` | 100 | m | A group around the way and a cave's group that are more than the three alive at once (`MountainMostAlive`) together: their places this far apart | `EaglesAscent.cpp` (`PlaceAround`); checked by the ledger (`CAUCASIAN_EAGLE_DEMO=8`; since 0.5.5 the souls' ledger) | code | `MountainGiveWay` (70 m), more than the tallest creature sees and a group's spread: wherever she fights the one, the other is calm farther than 70 m from her and gives way. Nearer, the one awake first holds the three places and the other never wakes (the creatures' tour, 2026-11-21: around-4374, three, beside cave-14, two) |
 | Grass squares | 12; thick to 34, light to 78 | m | Side of a square of grass; how far the thick field and its light layer reach | `AscentGrass.h` | code | |
 | Grass density | 13 | places per m² | Tried where the ground is all meadow; the patches keep about half to nine tenths | `AscentGrass.h` (`Density`) | code | |
 | Grass slope | 0.78 | rise per m | No grass steeper (the terrain shader draws rock there) | `AscentGrass.cpp` | code | |

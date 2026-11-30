@@ -200,11 +200,8 @@ namespace CaucasianEagle
         };
         std::vector<Nest> Nests;
         std::vector<Placed> Placements;
-        // Her growth's crystals (records "level", 2026-11-21): the price of each level of her wings, swords or armour (bought
-        // at an Eagle Nest), and the crystals the clay jars hold on the way to each nest, beside the way and off it (in the
-        // caves and on the rings: Wayside::Lay shares them out). What lies between two nests pays for one level of all three.
-        struct Level { int Price = 0, WayJars = 0, SideJars = 0; };
-        std::vector<Level> Levels;             // [0]: level 1, on the way to the first nest
+        // (The file's "level" records, 0.5.2's levels' prices and 0.5.3's crystals in the jars, read and used by nothing since
+        // 0.5.5, are gone with 0.5.6; a file that still has them is read as before, the lines passed over.)
         int StretchAlong(float along) const;   // 1 on the way to the first nest .. Nests.size() + 1 past the last
         int StretchHeight(float y) const;      // the same off the way (a cave, a ring): by its height against the nests'
         // Every group around the way given its place, once the map's ground is up; 'report' gets a line each

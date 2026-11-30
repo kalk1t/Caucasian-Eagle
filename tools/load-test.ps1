@@ -4,9 +4,16 @@
 # the game itself (CAUCASIAN_EAGLE_LOAD_TEST=1), 12 s of the climb go by with her standing, and it quits. Its log
 # (load.tsv: the seconds since the program began, what was done then) is summed up: what was loaded when, and the
 # climb's first frames.
-#   tools\load-test.ps1 [-Out <folder>] [-AtPlay]
+# Since 0.5.6 the log has the start's steps too (the engine's and the game's: "step: ..."), when the loading screen was
+# first seen (the window's first sight, with its size and place) and when it ended (how many frames of it were drawn,
+# and the longest wait between two).
+#   tools\load-test.ps1 [-Out <folder>] [-AtPlay] [-Shots] [-Settings <PlayerPreferences.ini>]
 #     -AtPlay: as before 2026-11-28 (CAUCASIAN_EAGLE_LOAD_AT_PLAY=1: the placing done in the climb's first frame)
-param([string]$Out = (Join-Path $env:TEMP 'caucasian-eagle-load'), [switch]$AtPlay)
+#     -Shots: pictures of the loading screen as its bar passes 0, 25, 50, 75 and 97 in a hundred (the game's own frames;
+#       PNG in <Out>\shots)
+#     -Settings: a copy of that settings file is the test's own (the start as with those settings: the window's mode
+#       and size; the file itself is only read)
+param([string]$Out = (Join-Path $env:TEMP 'caucasian-eagle-load'), [switch]$AtPlay, [switch]$Shots, [string]$Settings = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $repo 'build\stage\CaucasianEagle\CaucasianEagle.exe'
@@ -15,7 +22,20 @@ if (Get-Process CaucasianEagle -ErrorAction SilentlyContinue) { throw 'The game 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $log = Join-Path $Out 'load.tsv'
 if (Test-Path $log) { Remove-Item $log -Force }
-$names = 'CAUCASIAN_EAGLE_LOAD_TEST', 'CAUCASIAN_EAGLE_LOAD_LOG', 'CAUCASIAN_EAGLE_USER_FOLDER', 'CAUCASIAN_EAGLE_LOAD_AT_PLAY'
+$names = 'CAUCASIAN_EAGLE_LOAD_TEST', 'CAUCASIAN_EAGLE_LOAD_LOG', 'CAUCASIAN_EAGLE_USER_FOLDER', 'CAUCASIAN_EAGLE_LOAD_AT_PLAY', 'CAUCASIAN_EAGLE_LOADING_SHOTS'
+$own = Join-Path $env:LOCALAPPDATA 'CaucasianEagle-test'
+if (Test-Path $own) { Remove-Item -Recurse -Force $own }
+if ($Settings) {
+    if (-not (Test-Path $Settings)) { throw "No such settings file: $Settings" }
+    New-Item -ItemType Directory -Force $own | Out-Null
+    Copy-Item $Settings (Join-Path $own 'PlayerPreferences.ini') -Force
+}
+$pictures = Join-Path $Out 'shots'
+if ($Shots) {
+    New-Item -ItemType Directory -Force $pictures | Out-Null
+    Get-ChildItem $pictures -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    $env:CAUCASIAN_EAGLE_LOADING_SHOTS = $pictures
+}
 $env:CAUCASIAN_EAGLE_LOAD_TEST = '1'
 $env:CAUCASIAN_EAGLE_LOAD_LOG = $log
 $env:CAUCASIAN_EAGLE_USER_FOLDER = 'CaucasianEagle-test'
@@ -25,8 +45,15 @@ finally { $names | ForEach-Object { Remove-Item "env:$_" -ErrorAction SilentlyCo
 $deadline = (Get-Date).AddMinutes(4)
 while (-not $game.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
 if (-not $game.HasExited) { "The test ran past 4 minutes; the game is left running (pid $($game.Id))."; exit 3 }
-$own = Join-Path $env:LOCALAPPDATA 'CaucasianEagle-test'
 if (Test-Path $own) { Remove-Item -Recurse -Force $own }
+if ($Shots) {
+    Add-Type -AssemblyName System.Drawing
+    Get-ChildItem $pictures -Filter *.bmp | ForEach-Object {
+        $img = [System.Drawing.Image]::FromFile($_.FullName)
+        $img.Save([IO.Path]::ChangeExtension($_.FullName, '.png'), [System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
+        Remove-Item $_.FullName -Force
+    }
+}
 if (-not (Test-Path $log)) { 'No load.tsv: the game did not start.'; exit 2 }
 $rows = @(Get-Content $log | ForEach-Object {
     $part = $_ -split "`t", 2

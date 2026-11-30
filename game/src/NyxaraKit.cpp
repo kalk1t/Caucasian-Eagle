@@ -6510,6 +6510,55 @@ namespace Doorways
         }
     }
 
+    bool NyxaraKit::CameraLockOn() const
+    {
+        if (mLockAsked >= 0) return mLockAsked > 0;
+        const auto& link = GameSession().Settings;
+        return link.Ready && link.Active.Controls.CameraLock;
+    }
+
+    // The camera's lock (NyxaraKit.h; GameConstants.h: LockEase): locked, the view is on her back and the mouse turns
+    // her. The engine has turned the view by the mouse already (the session's LookTurnedYaw: by how much): what she
+    // has not turned by yet she owes (mLockOwed), and turns by as fast as she may; the view is eased to her aim and
+    // what she owes. So the mouse's turn is the view's at once and hers with it, and any other turn of hers (A and D,
+    // a move onto its creature) is followed by the view.
+    void NyxaraKit::UpdateLock(WorldState& world, float dt, bool alive, bool riding)
+    {
+        auto& s = GameSession(); auto& p = world.MainPlayer; auto& cam = world.MainCamera; const auto& b = *mBody;
+        const float turned = s.LookTurnedYaw;   // what the mouse turned the view by in this frame
+        s.LookTurnedYaw = 0;                    // (taken once)
+        // (not while she is down, nor while her window shows her, nor in a test's run that steers her by the view)
+        mLockOn = CameraLockOn() && alive && !b.Dead && !mShowcase && !(s.Unattended && !s.ScriptedAlongFacing);
+        if (!mLockOn) { mLockOwed = 0; mLockFinish = false; return; }
+        if (dt <= 0) return;
+        if (b.Finish != 0)
+        {   // a finishing kill takes her about its creature: the mouse looks about meanwhile
+            mLockFinish = true; mLockOwed = 0;
+            return;
+        }
+        if (mLockFinish)
+        {   // (and as it ends she faces where the view looks)
+            mLockFinish = false;
+            mLockOwed = std::remainder(cam.Yaw - p.Yaw, XM_2PI);
+        }
+        else mLockOwed = std::remainder(mLockOwed + turned, XM_2PI);
+        // she turns by what she owes, unless the game has her facing: a move turning her onto its creature, a cast, her
+        // soul's flight (then as soon as it lets her); riding, her horse turns by it (NyxaraHorses::Controls::Turn)
+        const bool tracked = b.InMove() && b.MoveTarget >= 0 && b.AttackTime < b.MoveOf->TrackTo;
+        if (!riding && !tracked && !b.Cast && b.Soul != 1 && b.Soul != 3)
+        {
+            const float most = XMConvertToRadians(CaucasianEagle::LockFaceRate) * dt;
+            const float step = std::clamp(mLockOwed, -most, most);
+            p.Yaw = std::remainder(p.Yaw + step, XM_2PI);
+            mLockOwed -= step;
+        }
+        // the view: behind her aim (her facing, less the spin of a move of hers: a wheel turns her right round, the view
+        // does not go round with it), ahead of it by what she owes
+        const float aim = p.Yaw - (b.InMove() ? b.MoveSpun : 0.f);
+        const float off = std::remainder(aim + mLockOwed - cam.Yaw, XM_2PI);
+        cam.Yaw += std::clamp(off * (1 - std::exp(-dt * CaucasianEagle::LockEase)), -CaucasianEagle::LockTurnRate * dt, CaucasianEagle::LockTurnRate * dt);
+    }
+
     void NyxaraKit::Update(WorldState& world, WorldRenderer& worldRenderer, CombatSystem& combat, float dt, float realDt, bool inputAllowed)
     {
         mWorldRenderer = &worldRenderer;
@@ -7768,6 +7817,7 @@ namespace Doorways
                 p.Yaw = std::remainder(p.Yaw + turn, XM_2PI);
             }
         }
+        UpdateLock(world, dt, alive, riding);   // (the camera's lock, 0.5.6: locked, the mouse turns her and the view is on her back)
         mSpeedScale = rooted ? 0.f : b.Back ? BackSpeed / CaucasianEagle::FootSpeed : 1.f;
         {   // She gathers speed and loses it (2026-11-19). The engine's travel is all or nothing: at full speed in the
             // frame a key goes down, at rest in the frame it is let go, which no pose can follow (her feet slid through
@@ -7855,9 +7905,11 @@ namespace Doorways
                 c.Shift = s.ScriptedFast; c.Ctrl = s.ScriptedSlow; c.Space = s.ScriptedJump;
             }
             c.ViewYaw = world.MainCamera.Yaw;
+            if (mLockOn) { c.Turn = mLockOwed; c.ViewLocked = true; }   // (the camera's lock: the mouse turns her horse)
             if (b.Dead || flying) mHorses->Drop(world);
             std::wstring said;
             mHorses->Update(world, c, dt, said);
+            if (mLockOn) mLockOwed -= mHorses->MouseTurned();
             if (!said.empty()) Notice(said.c_str(), 2.2f);
             for (const auto& spark : mHorses->Sparks()) Burst(spark.At, spark.Color, spark.Count, spark.Speed, spark.Size);
             if (mHorses->Riding())

@@ -129,6 +129,11 @@ namespace Doorways
         {
             bool W = false, S = false, A = false, D = false, Shift = false, Ctrl = false, Space = false;
             float ViewYaw = 0;
+            // The kit's camera lock (0.5.6): Turn, rad to its right the mouse has turned the view by and the horse has
+            // not turned yet: it turns by it at its own rate (MouseTurned: by how much, in this Update); ViewLocked,
+            // the kit keeps the view on its back (the horse's own easing of the view behind it is left out).
+            float Turn = 0;
+            bool ViewLocked = false;
         };
         // A frame, after the kit's own travel and before her pose: what T asked; the horse she rides moved by her keys (the
         // engine moves it: the session's impulses, her facing, a leap's rise); the others standing or coming to her.
@@ -147,6 +152,7 @@ namespace Doorways
             float Speed = 1, Size = .1f;
         };
         std::vector<Spark>& Sparks() { return mSparks; }
+        float MouseTurned() const { return mMouseTurned; }   // rad of Controls::Turn the ridden horse turned by in the last Update
         float WingBounce() const { return mWingBounce; }   // (her wings: how her seat goes up and down, m/s)
         std::wstring Note() const;                // the lab's panel: the horse, its gait, speed and wind
         std::string Log() const;                  // a log's line
@@ -247,6 +253,7 @@ namespace Doorways
         std::vector<std::uint32_t> mReinIndices;
         bool mSeatKnown = false;
         float mViewSet = 1e9f, mMouseRest = 0;    // (the view behind the horse as it turns: not while the mouse turns it)
+        float mMouseTurned = 0;                   // (MouseTurned)
         std::vector<Horse> mHorses;
         std::vector<Spark> mSparks;
         std::vector<DoorwaysInputAction> mHeld;   // the engine's moves taken away while she rides (given back as found)

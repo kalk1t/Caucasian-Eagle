@@ -401,10 +401,26 @@ namespace Doorways
         void PutRingHorse(WorldState& world, int kind, DirectX::XMFLOAT3 at, float yaw);   // (tests: NyxaraHorses::Put)
         float HorseSpeed(int kind) const;         // (tests: m/s it is asked to go)
 
+        // The camera's lock (0.5.6; GameConstants.h: LockEase, with the owner's words). Free, the mouse turns the view
+        // alone, as ever, and A and D turn her. Locked (the player's setting, the engine's
+        // DoorwaysControlPreferences::CameraLock; or SetCameraLock, a lab's or a test's) the view stays on her back
+        // and the mouse turns her: the mouse (and the right stick) turns the view as ever, and she turns to where it
+        // looks, at once: on her feet, in the air, in her moves and her dash; her horse at its own rate. A and D turn
+        // her as ever, and so does a move that turns her onto its creature: the view comes round behind her, a little
+        // after her. Up and down the mouse tilts the view as ever. While the game itself has her facing (a move
+        // turning her onto its creature, a cast, her soul's flight) she turns to the view as soon as it lets her;
+        // through a finishing kill the mouse looks about, and she faces where it looks as it ends. Not while she is
+        // down, nor while her window shows her.
+        void SetCameraLock(int lock) { mLockAsked = lock; }      // -1: as the player's setting has it; 0 free; 1 locked
+        bool CameraLockOn() const;                               // locked is in force (the setting, or as asked)
+
     private:
         struct Body;                        // her pose and her moves (NyxaraKit.cpp)
         std::unique_ptr<Body> mBody;
         bool mExternalEnemies = false;
+        int mLockAsked = -1;                // the camera's lock, as asked (SetCameraLock)
+        float mLockOwed = 0;                // rad the mouse has turned the view by and she has not turned yet (UpdateLock)
+        bool mLockOn = false, mLockFinish = false;   // locked is in force this frame; a finishing kill was being played
         bool mTrainingMode = false;
         unsigned mTrainingTargetHits = 0, mTrainingPlayerHits = 0;
         float mDamageScale = 1, mCooldownScale = 1;
@@ -463,6 +479,9 @@ namespace Doorways
         void LetFall(const Fallen& fall);
         // Every frame: the doomed (dazed, waiting; one not finished in time falls on its own) and the fallen.
         void UpdateDoomed(float dt);
+        // the camera's lock, each frame once A and D have turned her: locked, she is turned to where the mouse has
+        // turned the view (riding: her horse is, by its own Update), and the view is kept on her back
+        void UpdateLock(WorldState& world, float dt, bool alive, bool riding);
         // Her finishing kills: one begun at the nearest doomed creature in reach (when 'free'), and the one she plays.
         void UpdateFinish(WorldState& world, float dt, bool free);
         void StartFinish(WorldState& world, int index);

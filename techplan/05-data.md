@@ -4,7 +4,9 @@
 
 ## 8.1 Game assets in git
 
-Everything under `game/assets/` is ready-to-run output of the asset pipeline (77 files, about 183 MB in v0.1). It uses the same folder layout as the engine's `assets/Compiled`, so staging is a plain copy on top of the engine's assets.
+Everything under `game/assets/` is ready-to-run output of the asset pipeline (77 files and about 183 MB in v0.1; 1,129 files and 1.77 GB in git at 0.5.5, with the Eagle's Ascent's render mesh and the tree library's models and textures beside them on the development PC, built and not in git). It uses the same folder layout as the engine's `assets/Compiled`, so staging is a plain copy on top of the engine's assets.
+
+The table below is the road's, as it was written for 0.1 to 0.4: its hero rows are of `EagleV1`, the body before (still in git, and loaded only with `CAUCASIAN_EAGLE_HERO=EagleV1`). Her body now and everything the Eagle's Ascent uses are in 8.1c.
 
 | Path under `game/assets/Compiled/` | Content | Built from | Format |
 |---|---|---|---|
@@ -19,7 +21,7 @@ Everything under `game/assets/` is ready-to-run output of the asset pipeline (77
 | `Scenes/RoadToAmirani.dscene` | Scene description for the world (the road and the land) | `art/world/build_world.py` + scene pipeline | Engine scene |
 | `StaticMeshes/RoadToAmirani/` | World geometry (about 291,000 triangles, 39 MB) | same | Engine static mesh |
 | `Materials/RoadToAmirani/` | World materials: 25 textured materials | same | Engine material table |
-| `../sounds/` (`game/assets/sounds`) | 106 WAV files in `nyxara`, `creatures`, `combat`, `world`, `ui`, `music`, `voice` (39 MB). Listed in its `README.md` | `art/sounds/build_sounds.py`, `art/sounds/build_voice.py` | WAV, PCM 16-bit |
+| `../sounds/` (`game/assets/sounds`) | 122 WAV files at 0.5.5 in `nyxara`, `creatures`, `combat`, `world`, `ui`, `music`, `voice` and, since 0.5.4, `horse` (56.5 MiB; 106 files and 39 MB when this row was written). Listed in its `README.md` | `art/sounds/build_sounds.py`, `art/sounds/build_voice.py` | WAV, PCM 16-bit |
 | `Textures/RoadToAmirani/` | Generated 512 px ground, earth-road, cobble and plank textures with normal maps (31 MB) | same | PNG |
 | `Collision/RoadToAmirani/` | World collision: 133 walkable road chunks, the ledge, and 748 pieces of land | same | Engine collision |
 | `World/Road.txt` | Path samples, arenas, chests, props and lights (see 8.1a) | `art/world/build_world.py` | Text |
@@ -44,6 +46,8 @@ One record per line, fields separated by spaces. Coordinates are engine world me
 The game refuses to start if the file is missing or has no path [confirmed: `Journey::Initialize`].
 
 ### The 31 hero clips
+
+*These are the clips of `EagleV1`, the body before, kept as a record with "Sword materials" below. Her bundle now, `MixamoV1`, has 31 clips of its own (8.1c), and the kit makes the rest at load.*
 
 | Group | Clips |
 |---|---|
@@ -107,6 +111,58 @@ All four pictures and `Terrain.bin` are written by `art/world/build_nature.py`. 
 | `L x y z r g b size` | position, colour, size | A light (33) |
 | `SITE index s x y z radius` | number, road distance, centre, radius | A named place (26); the name is `Story::Places[index]` |
 
+## 8.1c The Eagle's Ascent's assets and data (0.5.5)
+
+Read from the repository at `853d8a1` (sizes from `git ls-tree -l`; a file not in git measured on the development PC, 2026-11-29).
+
+| Path under `game/assets/` | Content | Built from |
+|---|---|---|
+| `Compiled/Characters/Nyxara/MixamoV1/` | Her body (`HeroBundle`): `Character.dmesh`, `.dskel`, `.dmat`, `.meshbind`; 31 clips (`Idle`, `Stand`, `Walk`, `Run`, `Jump`, `Fall`, `Stairs_Up`, `Fly_Rise`, `Fly`, `Fly_Land`, `Attack_L1` to `L3`, `Attack_L_Step`, `Attack_L_Run`, `Attack_R1` to `R4`, `Attack_R_Step`, `Attack_R_Run`, `Attack_Jump`, `BasicAttack`, `Skill_Kick`, `Skill_Throw`, `Skill_Slide`, `Skill_Cast`, `Cast_Fly`, `Cast_Pull`, `Sword_Reach`, `Death`); `Textures/`; her looks (`Looks.txt` and `Looks/`: the parts, textures, tints, light and wing span of each look, read by `NyxaraLooks`). 153 files, 102 MiB. The kit makes its other clips from these at load (`MakeStorm`, `MakeCast`, `MakeSpliced`, `MakeFinishes`, `MakeSoul`, `MakeStyles`) | `art/nyxara/blender/build_from_mixamo.py` (which also writes `game/src/NyxaraClips.h`); her looks from `art/nyxara/looks` |
+| `Compiled/Scenes/MapA_EaglesAscent.dscene` | The map's scene description | The Map Lab's build of Map A, brought into the game by `tools/map-to-game.ps1` ([03-workflows.md](03-workflows.md)) |
+| `Compiled/Collision/MapA_EaglesAscent/MapA_EaglesAscent.dcoll` | The whole mountain's collision: the way, the stairs, the rings, the cities, the towers, the caves and the land. 98,206,356 bytes: about 6 % under GitHub's limit of 100 MiB a file ([10-tech-debt-risks.md](10-tech-debt-risks.md), R12) | same |
+| `Compiled/StaticMeshes/MapA_EaglesAscent/MapA_EaglesAscent.dmesh` | The map as drawn. **Not in git** (`.gitignore`): 318,813,912 bytes on the development PC, over GitHub's limit; rebuilt by `Test-Map.cmd -Map MapA -PrepareAssets` and copied by `tools/map-to-game.ps1`. It is in the packaged game | same |
+| `Maps/EaglesAscent.txt` | The map's data, one record a line (the table below). 957,703 bytes. "Written by testing/MapLab/build_mountain.py; do not edit" | `testing/MapLab/build_mountain.py` |
+| `Maps/EaglesAscent.heights` | The land's heights on a grid, the rest of the mountain coarser, and a fine grid round each stretch only wings cross (22.8 MB) | same |
+| `Maps/EaglesAscent.trees` | Every trunk that holds her, a line each: `x y z radius height` (375,359 lines) | same |
+| `Maps/EaglesAscent.plants` | Every tree and ground plant the game draws, a line each: `model variant x y z height yaw leanx leanz snow` (379,696 lines: 369,342 trees and 10,354 ferns, tomatoes, flowers, cucumbers and fallen logs) | same |
+| `Maps/EaglesAscent.splat_a.dds`, `.splat_b.dds` | The ground's paint (meadow, forest, scree, sand; trail, moss, snow, rock), 8.95 MB each; `AscentGrass` grows its fields where meadow is painted | same |
+| `Maps/EaglesAscent.creatures.txt` | The Eagle Nests, the bosses and the groups of creatures (below). 9,301 bytes. "do not edit" | `art/map/ascent_creatures.py`, run by `tools/map-to-game.ps1` with each map |
+| `Trees/trees.txt` | The list of the tree and plant library (each model's variants, levels and reach). `Trees/Models/` (688 files, about 270 MB) and `Trees/Textures/` (about 140 MB) are **not in git**: `art/trees/build_trees.py` writes them | `art/trees/build_trees.py`, `plants.py` |
+| `Compiled/Horses/` | Six horses, four files each: `<Name>.dmesh`, `<Name>.rig` (23 joints, the seat, the stirrups, the hooves), `<Name>BaseColor.png`, `<Name>Normal.png`. `Tushetian`, `Kabardian`, `Karabakh` (the CAUCASIAN HORSE), `Rashi`, `FireHorse`, `FrostHorse`. 38 MiB. The game loads three | Meshy (`art/horses/meshy`), `art/refine/refine_assets.py`, `art/horses/rig_horses.py` |
+| `Compiled/People/` | Fifteen townspeople, four files each: `<Name>.dmesh`, `<Name>.folk` (its skeleton and Meshy's moves), two textures. `WindMason`, `WindWater`, `WindElder`, `WindGuard`, `WindTrader`; `FireSmith`, `FirePorter`, `FireMistress`, `FireGuard`, `FireSmelter`; `FrostCarver`, `FrostTrader`, `FrostKeeper`, `FrostGuard`, `FrostHauler`. 115 MiB | Meshy (`art/people/meshy/make_people.py`), `art/people/bake_people.py` |
+| `Compiled/Landmarks/Towers/`, `Stables/`, `CliffCity/`, `EagleNest/` | The map's own models (its `prop` records): three towers (`TowerStone`, `TowerFire`, `TowerFrost`), three stables (`StableCaucasian`, `StableFire`, `StableFrost`), nine city buildings (`City` + `Stone`, `Fire` or `Frost` + `Hall`, `House` or `Row`), the Eagle Nest. 20, 24, 55 and 2.5 MiB | Meshy (`art/towers`, `art/stables`, `art/cliffcities`), `art/towers/open_towers.py`; the nest from `art/map/eagle_nest` |
+| `Compiled/Effects/Nyxara/Flair/FlairAtlas.png`, `FlairNoise.png` | Her flair's twenty-two shapes and its noise (her soul's light uses them too) | `art/nyxara/flair/make_flair_textures.py` |
+| `ui/Map/AscentMap.jpg`, `AscentMap.txt` | The detailed map's picture (2.9 MB) and its extent in metres | `art/map/build_ascent_map.py` |
+| `ui/Hud/SoulHud.png` | Her souls' ring: the three elements' fills and marks (`SoulHudAtlas.h`) | `art/ui/build_soul_hud.py` |
+| `ui/Cursor/Pointer.cur`, `ui/Menu/StartScreen.png` | The pointer and the start screen's picture (both games) | `art/ui/build_cursor.py`; `art/ui/render_cover.py`, `build_start_screen.py`, `set_start_screen.py` |
+
+**The records of `EaglesAscent.txt`** as released (`EaglesAscent::Load` reads them; the counts are of the file at `853d8a1`):
+
+| Record | Lines | What it is |
+|---|---|---|
+| `length`, `summit` | 1, 1 | The way's length (7632.0 m) and the summit's height (4200.0 m) |
+| `station` | 11 | The named places of the way, from `Coast_start` to `Amiran's_court`; nine of them have an Eagle Nest (the creatures' file) |
+| `trail` | 1,910 | The way's line, a point every 4 m (`TrailStep`) |
+| `zone` | 10 | A zone begins at a height; its name is what the HUD shows |
+| `moment` | 8 | A named place |
+| `fly`, `flight` | 20, 25 | A stretch of the way only wings cross; a marked flight line (a launch apron and a landing apron) |
+| `updraft`, `wind` | 4, 1 | Rising air (a column) and a crosswind (a ball of moving air), felt in flight |
+| `heights`, `outer`, `patch` | 1, 1, 20 | Where in `.heights` the near land's grid, the rest of the mountain and the fine grids round the wing-only stretches are |
+| `tops` | 1 | The drawn top round rock and steep land, from points 1 m apart (`DrawnTop`: on foot a face as drawn is a wall) |
+| `terrain`, `ranges` | 1, 1 | Numbers of the land as drawn (among them the height the forest stands to) [inferred from the reader; not traced further] |
+| `tread` | 8,583 | A stair's tread as drawn (her feet are set on it: `TreadTop`, `TreadCenter`) |
+| `cave` | 95 | A cave's line with its half width and height at each point (kinds as written: 40 side-chamber, 21 face-chamber, 13 foot-chamber, 8 side-link, 5 side-loop, 4 face-face, 4 foot-face) |
+| `ring` | 3 | A ring round the mountain: its line (5,007, 2,548 and 1,478 points) |
+| `ringgap` | 31 | A break in a ring's way for a horse to leap: 16, 9 and 6 on the three rings, all of the kind `gorge`, 40.07 to 49.65 m wide |
+| `stable` | 6 | A ring's stable (two a ring): where it stands, where its horse waits and the way it faces, its model |
+| `city` | 3 | A cliff city: its ring, its side, how far along, its middle, its terraces (5), its style (`stone`, `fire`, `frost`) |
+| `citywalk`, `paved` | 6, 368 | A city's way up, walked by the Map Lab's city test; a city's paving (no grass grows there) |
+| `towerstair` | 33 | A tower's stair (16 stone, 11 fire, 6 frost): its shaft's axis and radius, its floor, top floor and ceiling, a turn's rise, its steps |
+| `prop` | 99 | A game model standing on the map: 33 towers, 57 city buildings (20 of stone, 20 of fire, 17 of frost), 6 stables, Amirani, and 2 of the Eagle |
+| `ringwalk`, `rampart`, `grade` | 76, 1, 1 | In the file; the game reads none of them [the Map Lab's own: inferred] |
+
+**`EaglesAscent.creatures.txt`** (`EaglesAscent::LoadCreatures`): 9 `nest` lines (the station each Eagle Nest stands at), 4 `boss` lines (the Gveleshapi at 1,156 m along the way, the Giant at 2,150, the Devi Lord at 3,528, the Eagle at 7,632), 60 `group` lines (creatures on the way), 15 `cave` lines (a group in a cave, named by the cave's number in the map's order), 15 `around` lines (a group beside the way, placed on the ground at load): 150 creatures of eight kinds (31 almasty, 28 kudiani, 26 chinka, 20 kaji, 20 uaig, 12 ali, 8 ochokochi, 5 devi) and the four bosses. Its 9 `level` lines, which nothing used since 0.5.5, are gone since 0.5.6: the script writes them no more and the game does not read them (a file that still has them is read as before, the lines passed over). Because cave groups are named by the map's cave order, the file is written again whenever the map changes.
+
 ## 8.2 Source art not in git
 
 | Path | Content | Size | Why it is outside git |
@@ -117,8 +173,10 @@ All four pictures and `Terrain.bin` are written by `art/world/build_nature.py`. 
 | `art/mountain/export/*.glb`, `*.png` | Intermediate files for the asset builder | about 50 MB | Rebuilt by the two mountain scripts |
 | `art/monsters/meshy/out/`, `art/props/meshy/out/` | Meshy downloads for the creatures, the chest and the scenery props | about 620 MB | Size; regenerating costs Meshy credits, so **back these folders up** |
 | `art/world/export/RoadToAmirani.glb`, `textures/` | Intermediate world export | about 60 MB | Rebuilt by `build_world.py` |
+| `art/horses/meshy/out/`, `art/stables/meshy/out/`, `art/towers/meshy/out/`, `art/cliffcities/meshy/out/`, `art/people/meshy/out/` | Meshy downloads for the Eagle's Ascent's horses, stables, towers, city buildings and townspeople (November 2026) | about 245, 140, 137, 389 and 2,200 MB | Size; regenerating costs Meshy credits, so **back these folders up** |
+| `testing/`, `art/map/MapA_MapLab_Package/`, `art/nyxara/classic-nyxara/` | The Map Lab (which builds Map A: `testing/MapLab/build_mountain.py` and its parts) and the Character Lab, with their source material | not measured | Development tools kept out of git on purpose; the Eagle's Ascent's map cannot be rebuilt without `testing/MapLab`, so **back it up** |
 
-The scripts that turn those files into game assets are in git ([art/README.md](../art/README.md)). Moonlit Sanctuary's source (21 MB) is small enough to be fully in git.
+The scripts that turn those files into game assets are in git ([art/README.md](../art/README.md)). Moonlit Sanctuary's source is no longer in the repository (its compiled scene, mesh and collision still are).
 
 ## 8.3 Engine assets the game uses at run time
 
@@ -126,16 +184,18 @@ Copied from the engine submodule by `tools/stage.ps1`: `assets/shaders`, `assets
 
 ## 8.4 Saved state
 
-**`eagles-ascent.sav`** (the Eagle's Ascent, 0.5), written only when she saves with H in a nest (and when her souls make her a new gear). Since 0.5.5: `#` comment lines, then `rules 4`, `nest <station>`, `souls <n>` (of the element she gathers), `potions <n>`, `gear <0..3>`, and one line per id: `beaten <creature>`, `jar <jar>` (ids: `Wayside`, the placing model), `soul <id>` for each soul standing about that she has taken (`AscentSouls`). Unknown words are skipped (0.5.3's and 0.5.4's `crystals` and `quest` lines, a `place` line from 0.5.1). A save with an older `rules` (0.5.3's and 0.5.4's `rules 3`, 0.5.2's nine levels, or older) is not read as progress: she starts the climb again from the shore (the owner, 2026-11-29: "the people who has other versions and has prrogress that doesnt count"; and 2026-11-22 of 0.5.2's); its file is left as it is until she saves at a nest. Unattended runs never touch a player's save (the tours write `tour.sav`, the jars' test `ways.sav`, beside their evidence).
+**`eagles-ascent.sav`** (the Eagle's Ascent, 0.5), written only when she saves with H in a nest (and when her souls make her a new gear). Since 0.5.5: `#` comment lines, then `rules 4`, `nest <station>`, `souls <n>` (of the element she gathers), `potions <n>`, `gear <0..3>`, and one line per id: `beaten <creature>`, `jar <jar>` (ids: `Wayside`, the placing model), `soul <id>` for each soul standing about that she has taken (`AscentSouls`). Since 0.5.6 also `left <jar>` for each broken jar whose potion stands there still, she having carried five (`Wayside::LeftIds`); the rules stay 4: a save of 0.5.5 has no such line and reads as before, and 0.5.5 passes them over as it does any word it does not know. Unknown words are skipped (0.5.3's and 0.5.4's `crystals` and `quest` lines, a `place` line from 0.5.1). A save with an older `rules` (0.5.3's and 0.5.4's `rules 3`, 0.5.2's nine levels, or older) is not read as progress: she starts the climb again from the shore (the owner, 2026-11-29: "the people who has other versions and has prrogress that doesnt count"; and 2026-11-22 of 0.5.2's); its file is left as it is until she saves at a nest. Unattended runs never touch a player's save (the tours write `tour.sav`, the jars' test `ways.sav`, beside their evidence).
 
-Under `%LOCALAPPDATA%\CaucasianEagle\` the engine stores its files and the game stores one:
+Under `%LOCALAPPDATA%\CaucasianEagle\` the engine stores its files and the game stores two, one for each of its games:
 
 | File | Content |
 |---|---|
-| `PlayerPreferences.ini` | Graphics, audio, controls and interface settings |
+| `PlayerPreferences.ini` | Graphics, audio, controls and interface settings (since 0.5.6 `CameraLock`: the camera free or locked) |
+| `StartTimes.MapA_EaglesAscent.txt`, `StartTimes.RoadToAmirani.txt` | 0.5.6: how long each step of the last start took, for the next start's loading bar ([02-startup-config.md](02-startup-config.md), 5.1b) |
 | `CharacterSnapshot.txt` | Engine character progression (level, experience, equipment) |
 | `CharacterSnapshot.lock` | Prevents two running copies from sharing one save |
-| `journey.sav` | The game's own save: one text line with a format number, arenas won, gold, Eagle Feathers, memories found, deaths, whether the journey is complete, seconds played, one character per chest (opened or not), and on a last line a number with one bit per city entered (absent in saves made before the cities; such a save counts every city behind the last arena won as entered) |
+| `eagles-ascent.sav` | The Eagle's Ascent's save (above): written with H in a nest and when her souls give her a gear |
+| `journey.sav` | The road's save (`--road`): one text line with a format number, arenas won, gold, Eagle Feathers, memories found, deaths, whether the journey is complete, seconds played, one character per chest (opened or not), and on a last line a number with one bit per city entered (absent in saves made before the cities; such a save counts every city behind the last arena won as entered) |
 
 `journey.sav` is written after every arena won, every chest opened, every purchase in Nyxara's window and every potion drunk, and read at start. Its last line is her growth: crystals, potions, then the five levels (wings, swords, armour, power, defence). A launch continues at the last arena won. It is not written in unattended runs. Skill cooldowns, health and the exact position are not saved. A file that does not parse is ignored and the journey starts from the beginning [inferred from `Journey::Load`; not tested with a damaged file].
 

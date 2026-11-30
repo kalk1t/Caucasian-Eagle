@@ -16,6 +16,9 @@
 // of every 5 to 7 one jar holds 1, 2 or 3 of her souls ("make it hard to find them"), JarSouls in all; JarPotions of the
 // others a potion each, as many as before ("keep the potions same amount and keep them between that 720 jars"); the
 // rest nothing. The same jars, the same way, every time.
+// A potion she has no room for (she carries MaxPotions) is not lost (0.5.6; the owner, 2026-11-29: "5 is maxium so she
+// cant take 6th potion, leave it on the ground so she can pick if she comes back"): its flask stands where its jar
+// stood, in a red light, until she comes within her reach of it with room for it (SoulTakeReach); her save keeps it there.
 
 #include "Rendering/DoorwaysGpuMesh.h"
 
@@ -45,11 +48,13 @@ namespace CaucasianEagle
             int Souls = 0;            // what is in it: her souls (of the element she gathers when they come out)
             bool Potion = false;
             bool Broken = false;
+            bool Left = false;        // broken, and its potion stands where it stood: she had no room for it (0.5.6)
             bool Way = false;         // beside the way (else in a cave or on a ring round the mountain)
         };
         struct Gain
         {
             int Souls = 0, Potions = 0, Jars = 0;
+            int Left = 0;                 // potions she had no room for: left where their jars stood
             DirectX::XMFLOAT3 At{};       // the last jar broken (its middle)
             DirectX::XMFLOAT3 SoulsAt{};  // the jar its souls came out of (its middle)
         };
@@ -60,15 +65,21 @@ namespace CaucasianEagle
         void Lay(const DoorwaysRuntimeScene& scene, const EaglesAscent& map);
         // jars set down by hand in place of the roads' (the Character Lab's, 2026-11-29: a few to break before her)
         void Put(const std::vector<Jar>& jars) { mJars = jars; mShards.clear(); mLaid = true; }
-        // her blow from 'from', facing yaw, reaching reach m within arc degrees of her facing: the jars it breaks
-        Gain Strike(const DirectX::XMFLOAT3& from, float yaw, float reach, float arcDegrees);
+        static constexpr int AllPotions = 1 << 20;   // (Strike's room: every potion taken; the Character Lab's jars)
+        // her blow from 'from', facing yaw, reaching reach m within arc degrees of her facing: the jars it breaks; of their
+        // potions she takes as many as she has room for (potionRoom), the others are left where their jars stood
+        Gain Strike(const DirectX::XMFLOAT3& from, float yaw, float reach, float arcDegrees, int potionRoom = AllPotions);
+        // The potions left that her way this frame passes within reach of (her feet from 'from' to 'to', her body reaching 'reach' m
+        // across, 'below' m under and 'above' m over her feet), as many as she has room for; 'at': the last one taken.
+        int TakeLeft(const DirectX::XMFLOAT3& from, const DirectX::XMFLOAT3& to, float reach, float below, float above, int room, DirectX::XMFLOAT3& at);
         void Update(float dt);
         void Draw(Renderer& renderer, const WorldState& world, const DirectX::XMMATRIX& viewProjection, ID3D11ShaderResourceView* glowTexture);
         // a light for this frame (her growth's lights on her wings, blades and armour), drawn with the rest
         void Glow(const DirectX::XMFLOAT3& at, float size, const DirectX::XMFLOAT4& color) { mGlows.push_back({at, size, color}); }
 
         std::vector<std::string> BrokenIds() const;
-        void Restore(const std::vector<std::string>& broken);   // as the save has them
+        std::vector<std::string> LeftIds() const;               // the broken jars whose potions stand there still
+        void Restore(const std::vector<std::string>& broken, const std::vector<std::string>& left = {});   // as the save has them
         const std::vector<Jar>& Jars() const { return mJars; }
         // (Lay) the groups laid along the roads, those kept, and what found no jar to hold it (none, with the roads as they are)
         int GroupsLaid = 0, Groups = 0, SoulsUnplaced = 0, PotionsUnplaced = 0;
@@ -79,7 +90,7 @@ namespace CaucasianEagle
         std::vector<Jar> mJars;
         std::vector<Shard> mShards;
         std::vector<GlowLight> mGlows;
-        Doorways::DoorwaysGpuMesh mShapes[4], mBands[4], mQuad;
+        Doorways::DoorwaysGpuMesh mShapes[4], mBands[4], mQuad, mFlask, mFlaskBand, mFlaskCork;
         bool mMeshes = false, mLaid = false;
         float mTime = 0;
     };

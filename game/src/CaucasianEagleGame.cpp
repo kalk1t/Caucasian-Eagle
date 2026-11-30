@@ -30,7 +30,7 @@
 // Prepare    replaces the engine default player with Nyxara (MixamoV1 bundle: built from Mixamo clips by
 //            art/nyxara/blender/build_from_mixamo.py, two swords and wings, no bow; NyxaraKit::LoadBody), sets the
 //            camera / input / movement options and starts her combat kit. Collision and physics stay engine rules;
-//            her jump is a clip on foot (the kit), R takes her up and lands her (the journey).
+//            her jump is a clip on foot and Space held a second takes her up (the kit), R lands her (the journey).
 // Update / Draw forward to NyxaraKit and the journey; DrawHud makes the frame's Ui (GameUi.h) and
 // hands it to the hero HUD, the journey HUD and the story journal.
 
@@ -52,9 +52,9 @@ namespace CaucasianEagle
         GetNyxaraKit().SetFootPace(FootPace); GetNyxaraKit().SetGaitStyle(GaitStyle);   // her pace on foot and her way of going (GameConstants.h)
         GetNyxaraKit().SetFlightStyle(FlightStyle);                 // her way of flying (GameConstants.h: EAGLE)
         session.FastMultiplier = WingBoostMultiplier;               // Shift wing boost
-        session.FreeFlight = true;                                  // R takes her up and lands her (Journey)
+        session.FreeFlight = true;                                  // Space held a second takes her up (NyxaraKit), R lands her (Journey)
         session.FreeFlightCeiling = FlightCeiling;
-        session.FreeFlightHoldSeconds = 1.0e9f; session.FreeFlightKeyClimb = true; session.FreeFlightKeepAloft = true;   // Space never takes off (on foot it jumps); in flight Space climbs, X sinks
+        session.FreeFlightHoldSeconds = 1.0e9f; session.FreeFlightKeyClimb = true; session.FreeFlightKeepAloft = true;   // the engine's own hold never takes off (the kit's does: Space held a second; a tap jumps); in flight Space climbs, X sinks
         session.FreeFlightTakeoffHeight = FlightTakeoffHeight; session.FreeFlightTakeoffSeconds = FlightTakeoffSeconds;
         session.FreeFlightTakeoffSprung = true;                     // (sprung up off the ground, her climb kept while Space is held)
         session.FreeFlightSlowJumpSinks = true;                     // Ctrl + Space flies her down, as Space flies her up (owner, 2026-11-18)
@@ -111,6 +111,19 @@ namespace CaucasianEagle
         session.SceneCollision = true; // the road is the only ground: Nyxara cannot leave it
         session.WindowTitle = GameTitle;
         session.UserDataFolder = UserDataFolder;
+        // (a test's own folder under %LOCALAPPDATA%, as the Eagle's Ascent takes it: CAUCASIAN_EAGLE_USER_FOLDER=<name>.
+        // Until 0.5.6 the road did not: a test's start of the road read the player's settings and wrote beside them.)
+        char folder[96] = {};
+        if (const DWORD length = GetEnvironmentVariableA("CAUCASIAN_EAGLE_USER_FOLDER", folder, sizeof(folder)); length > 0 && length < sizeof(folder))
+        {
+            const std::string name(folder, length);
+            session.UserDataFolder = std::wstring(name.begin(), name.end());
+        }
+        // the loading screen from the program's start (0.5.6): StartScreen::DrawLoading; CAUCASIAN_EAGLE_LOADING_SCREEN=0:
+        // the start as it was
+        char off[4] = {};
+        session.LoadingScreen = !(GetEnvironmentVariableA("CAUCASIAN_EAGLE_LOADING_SCREEN", off, sizeof(off)) == 1 && off[0] == '0');
+        session.LoadingSteps = StartScreen::LoadingSteps(false);
     }
 
     bool Game::Prepare(DoorwaysGameHost& host, std::string& error)
@@ -120,6 +133,7 @@ namespace CaucasianEagle
             std::filesystem::exists(GetDoorwaysAssetPathRegistry().CompiledRoot / HeroBundleFolder / hero / "Character.dmesh");
         const std::filesystem::path bundle = GetDoorwaysAssetPathRegistry().CompiledRoot / (other ? (std::filesystem::path(HeroBundleFolder) / hero) : std::filesystem::path(HeroBundle));
 
+        Doorways::BeginLoadingStep("road: nyxara");   // (the start's steps, for its loading bar: DoorwaysLoading.h)
         // Her body (the Mixamo build, bundle MixamoV1): the kit loads it, keeps its clips and poses her itself.
         if (!GetNyxaraKit().LoadBody(host.Render, host.WorldRender, host.World, bundle, error))
         {
@@ -130,12 +144,14 @@ namespace CaucasianEagle
         PrepareNyxaraControls(host);   // her controls, camera and controller buttons (shared with the Eagle's Ascent)
         auto& session = GameSession();
 
+        Doorways::BeginLoadingStep("road: mountain");
         if (!Ui::LoadArt(host.Render, error)) return false;
         if (!GetAmiraniMountain().Initialize(host.Render, error))
         {
             error = "Mountain of Amirani: " + error;
             return false;
         }
+        Doorways::BeginLoadingStep("road: kit");
         if (!GetNyxaraKit().Initialize(host.Render, host.WorldRender, host.World, error))
         {
             error = "Nyxara combat kit: " + error;
@@ -151,11 +167,13 @@ namespace CaucasianEagle
             char vista[8] = {};
             gVista = GetEnvironmentVariableA(VistaEnvironmentVariable, vista, sizeof(vista)) && vista[0] == '1';
         }
+        Doorways::BeginLoadingStep("road: nature");
         if (!GetNature().Initialize(host.Render, error))
         {
             error = "Nature: " + error;
             return false;
         }
+        Doorways::BeginLoadingStep("road: journey");
         if (!GetJourney().Initialize(host.Render, host.World, error))
         {
             error = "Road to Amirani: " + error;
@@ -211,6 +229,11 @@ namespace CaucasianEagle
     {
         AmiraniMountain::StyleEnvironment(environment);
         GetJourney().StyleEnvironment(environment);
+    }
+
+    void Game::DrawLoadingScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, float progress, const std::string& step)
+    {
+        StartScreen::DrawLoading(context, text, progress, step);
     }
 
     void Game::DrawStartScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, bool focused)

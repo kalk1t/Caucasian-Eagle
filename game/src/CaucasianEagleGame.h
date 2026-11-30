@@ -19,5 +19,7 @@ namespace CaucasianEagle
         void AdjustEnvironment(EnvironmentSettings& environment) override;
         bool DrawHud(const DoorwaysHudRenderContext& context, HudTextRenderer& text) override;
         void DrawStartScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, bool focused) override;
+        // the loading screen while the program starts (0.5.6): StartScreen::DrawLoading
+        void DrawLoadingScreen(const DoorwaysHudRenderContext& context, HudTextRenderer& text, float progress, const std::string& step) override;
     };
 }

@@ -7,17 +7,6 @@
 #   (<cave>: its number among the map's cave records; at, lo, hi: m along its line from its first point)
 # around <id> <fixed|patrol> <along> <side> <count> <kind>...   (a group around the way, at m along it, off it
 #   to its side: 1 its right going up, -1 its left; the game finds its place there on ground she can walk to)
-# level <n> <price> <way jars> <side jars>   (0.5.2's levels and 0.5.3's crystals: the price of level n of her wings,
-#   swords or armour, and the crystals the jars held on the way to nest n; kept as they were, unused since 0.5.5)
-level 1 8 10 0
-level 2 14 11 11
-level 3 21 6 22
-level 4 27 4 10
-level 5 33 30 8
-level 6 39 7 16
-level 7 46 25 9
-level 8 52 20 16
-level 9 58 62 43
 nest 1 -259.82 180.00 101.44 2.1850 330.0
 nest 2 -164.92 550.00 377.75 2.2594 1082.0
 nest 3 -25.32 1050.00 645.22 -2.7698 1692.0

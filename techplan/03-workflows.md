@@ -14,6 +14,8 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Run
 
 Needs Visual Studio 2026 with "Desktop development with C++" and the Windows SDK 10.0.26100. `build.ps1` restores the engine's NuGet package, builds, stages and (with `-Run`) starts the game.
 
+**What a clone does not hold (since 0.5).** `CaucasianEagle.exe` starts the Eagle's Ascent, and two things it draws are git-ignored: the mountain's render mesh (`game/assets/Compiled/StaticMeshes/MapA_EaglesAscent/MapA_EaglesAscent.dmesh`, 318,813,912 bytes at 0.5.5, over GitHub's limit of 100 MiB for one file; only the Map Lab makes it, and the Map Lab is not in git) and the tree library's models and textures (`game/assets/Trees/Models`, `game/assets/Trees/Textures`; made by `art/trees/build_trees.py`, see the end of this page). The map's scene, collision and data are in git. A released package holds both under its `assets` folder, because `tools/package.ps1` copies all of the development PC's `game/assets`: they can be taken from an unpacked release of the same version [inferred from the script; not tried: a build from a fresh clone at 0.5.5, and what the game does without the two]. The road (`--road`) needs neither.
+
 ## 6.2 Change game code
 
 1. Edit files under `game/src/`.
@@ -42,6 +44,8 @@ If the game needs something the engine does not offer, add a general option or c
 
 ## 6.4 Rebuild the hero (Nyxara)
 
+*What follows built the body before (`EagleV1`: the game's body in 0.1 to 0.3; 0.4 loaded `EagleV3`, 0.5 and later `MixamoV1`) and is kept as a record: `assemble.py` and the 31 clips named below are not what the game loads now, and `assemble.py` itself was taken out of the repository on 2026-11-17 (`art/README.md`), so these commands cannot be run from a clone. Her body at 0.5.5 is `Characters/Nyxara/MixamoV1`: see "Her body from Mixamo" in the section on the Eagle's Ascent at the end of this page.*
+
 Source files live under `art/nyxara/` on the workstation; the heavy ones are not in git ([art/README.md](../art/README.md)).
 
 ```powershell
@@ -64,6 +68,8 @@ tools\build.ps1 -Run
 The pipeline must print `[PASS] Native character pipeline; signature=DoorwaysRig_v1_116d1b0e1935a8eb`. A different signature means the skeleton changed and the clip list or the kit may need updating. The asset builder is an engine tool and is built from the engine repository's solution [confirmed for the engine repository checkout; building it inside the submodule has not been tried].
 
 ## 6.5 Rebuild the map (Moonlit Sanctuary alone; version 0.1 only, not part of the game any more)
+
+*A record: `art/moonlit-sanctuary` is no longer in the repository (0.5.5), so these commands cannot be run from it; the compiled scene, mesh and collision are still under `game/assets/Compiled`.*
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b art\moonlit-sanctuary\Moonlit_Sanctuary_v01.blend `
@@ -181,8 +187,8 @@ See [09-build-package-release.md](09-build-package-release.md).
 ## Rebuild the sounds
 
 ```powershell
-python art\sounds\build_sounds.py     # effects, loops, music: 63 files, about 6 seconds
-python art\sounds\build_voice.py      # spoken lines: 43 files, read from game\src\Story.cpp
+python art\sounds\build_sounds.py     # effects, loops, music (86 files at 0.5.5); with the word horses after it, only her horses' sounds
+python art\sounds\build_voice.py      # spoken lines (36 files at 0.5.5), read from game\src\Story.cpp
 ```
 
 Needs Python with NumPy and SciPy; the voices need Windows with the "Microsoft David" and "Microsoft Zira" voices (installed with English Windows). Both scripts write into `game\assets\sounds` and overwrite files of the same name, including recordings put there by hand. Run `build_voice.py` again after the story text in `Story.cpp` changes; it stops with "Story.cpp changed shape" if the number of chapters, cities, memories or passages changed.
@@ -217,3 +223,42 @@ The start screen's picture: `python art/ui/set_start_screen.py [picture]` scales
 `Test-Map.cmd -Walk -Fast 30` is the quick whole-path check (about a minute). `-MapOptions` takes options separated by commas. `blender -b --factory-startup -P testing/MapLab/prepare_pieces.py -- testing/MapLab/pieces Name=<glb>:<triangles> ...` turns generated models into map pieces.
 
 `Test-Map.cmd -Along <m>` starts the Map Lab at a distance along the path: the way to look at one cliff, break or rampart (`grep "^fly\|^rampart" build/map-lab/source/MapA.txt` gives the distances).
+
+## The Eagle's Ascent: the map, the creatures, the models (0.5 to 0.5.5)
+
+Written 2026-11-29 from the scripts as they are at `853d8a1`. The Map Lab and the Character Lab (`testing/`, `Test-Map.cmd`, `Test-Characters.cmd`, `tools/map-lab.ps1`, `tools/character-lab.ps1`) are on the development PC only (`.gitignore`; their sources have a local history of their own there, written by `build/map-lab/lab-commit.sh`, never pushed): a fresh clone cannot rebuild the map, and it lacks two things the Ascent draws (6.1).
+
+**A new build of the mountain into the game.**
+
+```powershell
+Test-Map.cmd -Map MapA -PrepareAssets     # the Map Lab builds Map A (testing\MapLab\build_mountain.py and its parts) and compiles its scene
+                                          # then its own tests on that build: -Smoke, -Cross, -Walk, -Miss, -Cities
+tools\map-to-game.ps1                      # copies the build from build\map-lab\content\assets into game\assets
+tools\build.ps1                            # stages it
+```
+
+`tools/map-to-game.ps1` mirrors `Compiled\StaticMeshes`, `Materials`, `Collision` and `Textures` of the scene `MapA_EaglesAscent` (files an older build named differently are removed) and its `.dscene`, copies the map's data to `Maps\EaglesAscent.txt` with its `.heights`, `.trees`, `.plants` and the two splat pictures, and then runs two scripts on what it copied:
+
+- `python art\map\build_ascent_map.py`: the detailed map's picture (`game/assets/ui/Map/AscentMap.jpg`, `AscentMap.txt`), made from the map's heights, paint, trees, cities and towers (the owner, 2026-11-28: "make sure when we update map the current map view M are also updated"). Needs NumPy, Pillow and SciPy.
+- `python art\map\ascent_creatures.py`: the creatures' file (`game/assets/Maps/EaglesAscent.creatures.txt`). The file names each cave's group by the number of its cave among the map's `cave` records, so it must be written again whenever the caves change: 0.5.4's map had them in another order, the file was not written again, and no cave's group woke (found by the creatures' tour, 2026-11-29). The groups around the way are kept as they were (`KEPT_AROUND` in the script); the `level` lines are written no more since 0.5.6. `--pictures <folder>` also draws the placing plan.
+
+Nothing is committed by the tool. The render mesh it copies (`Compiled/StaticMeshes/MapA_EaglesAscent/MapA_EaglesAscent.dmesh`) is not in git. After a new map, run the game's tests on the staged build ([08-testing.md](08-testing.md), 11.1): at the least the souls' ledger (it checks that every cave's group is in its own cave, and that every soul has ground and room), the creatures' tour and the climb.
+
+**The tree and plant library.** `python -I art/trees/build_trees.py [only=fir,beech] [textures=build/trees/textures] [out=game/assets/Trees]` writes `trees.txt`, `Models/` and `Textures/` (`textures.py` must have run first; `plants.py` makes the ground's plants, `impostors.py` the trees' pictures, in Blender). The meshes are generated and not kept in git: **run it after a fresh clone**, or the Ascent has no trees to draw.
+
+**Her body from Mixamo.** `blender --factory-startup -b --python art/nyxara/blender/build_from_mixamo.py` reads the Mixamo downloads in `art/nyxara` and writes `Nyxara_mixamo.glb` and `Nyxara_mixamo.blend` beside the script, and `game/src/NyxaraClips.h` (the clips' numbers the kit needs). The engine's character pipeline then compiles the model into `game/assets/Compiled/Characters/Nyxara/MixamoV1` [the exact command is the Character Lab's and was not traced for this page]. Her looks (`Looks.txt` and `Looks/` in the bundle) come from `art/nyxara/looks` (`Looks.txt`, `assemble.py`, `make_textures.py`, `bake_maps.py`, `slim_textures.py`; its `README.md` has the steps).
+
+**Models made with Meshy** (each needs `MESHY_API_KEY` in the environment; the downloads go to the script's `meshy/out`, not in git):
+
+| What | Made by | Then |
+|---|---|---|
+| Her six horses | `art/horses/meshy` | `art/refine/refine_assets.py` (each turned and set on its hooves), the asset builder, then `art/horses/rig_horses.py`: joint weights into the `.dmesh` and `<Name>.rig` in `game/assets/Compiled/Horses` |
+| The fifteen townspeople | `python art/people/meshy/make_people.py concepts`, `models`, `rigs` (a concept picture, a model, a skeleton with a walk and a run and four of Meshy's animations each; `balance` prints the credits left) | `python art/people/bake_people.py <meshy out folder> <game compiled People folder> <asset builder exe> [--preview <folder>] [name ...]` writes `<Name>.dmesh`, its textures and `<Name>.folk` |
+| The three towers | `art/towers/meshy` | `python -I art/towers/open_towers.py <testing/MapLab> <game/assets/Compiled/Landmarks/Towers> <uncut folder>` cuts each model open for its stair, from its uncut copy |
+| The three stables, the nine city buildings | `art/stables/meshy`, `art/cliffcities/meshy` | compiled into `Landmarks/Stables` and `Landmarks/CliffCity`; the Map Lab places them and builds their collision into the map |
+
+**Her flair and the HUD's art.** `python art/nyxara/flair/make_flair_textures.py <out folder> [preview.jpg]` (the flair's atlas and noise, into `game/assets/Compiled/Effects/Nyxara/Flair`); `python art/ui/build_soul_hud.py [--sheet X]` (her souls' ring: `SoulHud.png` and `game/src/SoulHudAtlas.h`); `python art/ui/build_hud.py [--sheet X]` (`HudAtlas.png`, `HudAtlas.h`); `python art/ui/build_cursor.py [--sheet X]` (the pointer).
+
+**Trying the game by hand without the climb.** `tools\play-gear.ps1 -Gear <0..3>` starts the staged game with her in that gear (`CAUCASIAN_EAGLE_GEAR`; a save at a nest then writes it). `tools\play-eagle.ps1 [-Gear 0..3] [-Nest 1..9]` starts it at an Eagle Nest (the last one by default, a short climb below the Eagle's court) with five potions, on a save of its own in Temp: the player's save is never read or touched.
+
+**The unattended tests.** Each has a runner in `tools/` that sets the switches, runs the staged game and reads the evidence: `ways-test.ps1`, `nature-test.ps1`, `gather-test.ps1`, `boss-film.ps1`, `camera-test.ps1`, `side-test.ps1`, `soul-test.ps1`, `ride-test.ps1`, `folk-test.ps1`, `tower-test.ps1`, `load-test.ps1`, `fps-test.ps1` ([08-testing.md](08-testing.md), 11.1).
