@@ -509,6 +509,38 @@ namespace CaucasianEagle
     // underside TowerStepUnder under the line of the steps' fronts' feet; the top floor's slab TowerTopSlab thick, over all
     // but the stair's last TowerHeadroom m (its opening). Neither underside has collision (EaglesAscentGame NearTowerStair).
     constexpr float TowerStepUnder = 0.75f, TowerTopSlab = 0.87f, TowerHeadroom = 6.67f;   // m
+    // At a tower (2026-11-30, the owner: "Glide it in at towers"; EaglesAscentGame::TowerStairs, at its end): on foot
+    // within TowerGlideReach of its shaft's lining (her feet from 4 m under its floor to 6 m over its top), the camera is
+    // brought in before anything can stand between it and her. The engine's camera comes in at once when something does
+    // (CameraController::UpdateFollow) and goes out again at its own pace: in the tower test of 2026-11-30 (the owner's
+    // settings, the camera 15 m behind her) it came in at each door, from 8.9 to 11.0 m behind her to 3.7 to 6.4 m in one
+    // frame, as the view came round behind her past the door's jamb at the stair's foot, and on each top by 3.6 to 8.5 m
+    // as it met the railing. Its way out from its pivot is looked along as the engine will (the engine's own query, with
+    // its CameraCollisionRadius and CameraCollisionSafety), and also TowerGlideYaw to each side of it and TowerGlidePitch
+    // over and under it, each aimed on where the view is going: TowerGlideLead seconds of its turn (at most
+    // TowerGlideYawMost) and of its tilt (at most TowerGlidePitchMost; on a fire tower's top the view came round and
+    // tilted down together, and the crown came into the camera's way where no look aimed at one of them alone had
+    // seen it); the distance is eased toward the nearest of those clear in TowerGlideIn seconds and out again at the engine's
+    // pace (TowerGlideOut a second), never past what is clear on the way itself, and coming in no faster than
+    // TowerGlideFastest. In a shaft only while the camera is out of it (coming in at its door; over its open top as she
+    // goes down) or her feet are within TowerGlideDoorUp of its floor (going out, the view came round toward the door
+    // at the stair's foot and the newel or the first steps came into its way). At its door the view may come round faster than
+    // that: in the same test it came round 0.5 rad in 0.08 s at the stair's foot, 47 ms after she was in, the camera 11
+    // to 13 m out through the door, and nothing comes 9 m in that smoothly. So going in through a door (before it within
+    // TowerGlideDoorHalf of its middle line, within TowerGlideDoorDepth of the lining: its way through the wall is 1.1
+    // to 3.5 m deep; going in at TowerGlideDoorPace or more), the camera is brought toward her back, TowerCameraLeast
+    // and TowerGlideDoorBack of a metre for each metre she still has to go to the lining; in the shaft, her feet within
+    // TowerGlideDoorUp of its floor, no farther than the lining back along the view (its sphere inside it: the shaft's
+    // own distance had put it out through the door while the view looked in from it), brought so by the glide while it
+    // is still out of the shaft, then held so.
+    constexpr float TowerGlideDoorHalf = 3.2f, TowerGlideDoorDepth = 4.5f;   // m (the door's way 4.35 m wide at the most)
+    constexpr float TowerGlideDoorPace = 1.f, TowerGlideDoorBack = .5f;      // m/s; m a metre
+    constexpr float TowerGlideDoorUp = 3.f;                                  // m
+    constexpr float TowerGlideReach = 12.f;                       // m
+    constexpr float TowerGlideYaw = .30f, TowerGlideYawMost = .70f, TowerGlidePitch = .12f, TowerGlidePitchMost = .50f;   // rad
+    constexpr float TowerGlideLead = .30f, TowerGlideIn = .12f, TowerGlideOut = 8.f;          // s, s, a second
+    constexpr float TowerGlideFastest = 45.f;                     // m/s
+    constexpr float CameraCollisionRadius = .20f, CameraCollisionSafety = .18f;   // m: the engine's own (CameraController)
     constexpr float VistaPitch = 0.24f;        // rad, capture mode (CAUCASIAN_EAGLE_VISTA=1): look up at the mountain
 
     // ---- night sky (art/sky/make_sky_textures.py; drawn by AmiraniMountain, paths relative to the game folder)

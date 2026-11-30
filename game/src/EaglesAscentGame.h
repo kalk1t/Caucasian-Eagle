@@ -278,11 +278,18 @@ namespace CaucasianEagle
         // the shaft (its pivot toward the newel, as far from the lining as it can be), the ground under it not raising it,
         // out of the stair as drawn (TowerCameraClear from it), its near plane TowerNearZ. Out of it, the camera's way out
         // still held short of its stair and its near plane kept while the camera is in its shaft, until she is well away
-        // (mTowerLeft: the tower she has left); then all is as it was.
+        // (mTowerLeft: the tower she has left); then all is as it was. Near a tower, on foot, the camera is brought in
+        // smoothly before anything can stand between it and her (GameConstants.h: TowerGlideReach; the engine's camera
+        // comes in at once).
         void TowerStairs(Doorways::DoorwaysGameHost& host, float dt, bool allowed);
         int mTowerIn = -1; bool mTowerOnStair = false; float mTowerAngle = 0, mTowerFollowWas = -1, mTowerLiftWas = 0, mTowerSide = 0, mTowerPivot = 0;
         float mTowerNearWas = -1, mTowerPivotY = 0; bool mTowerPivotSet = false;   // (the camera's near plane outside; her height as the engine's camera follows it)
         int mTowerLeft = -1;
+        // (at a tower: the camera's distance as the glide brings it in, -1 not; what was wanted of it and what the glide set
+        // it to for the engine's camera, put back first thing next frame, Update; the view's yaw and pitch at the last frame)
+        float mTowerGlide = -1, mTowerGlideWas = -1, mTowerGlideSet = -1, mTowerGlideYaw = 0, mTowerGlidePitch = 0; bool mTowerGlideYawSet = false;
+        // (the tower it glides at, where she stood at the last frame, whether TowerStairs ran: if not, anew)
+        int mTowerGlideAt = -1; float mTowerGlideX = 0, mTowerGlideZ = 0; bool mTowerGlideRan = false;
         // CAUCASIAN_EAGLE_DEMO=18: the towers' test (TowerTest). Each tower (CAUCASIAN_EAGLE_TOWERS: "all", or their numbers):
         // she is put before its door, walks in, to its stair's foot and up it as a player does (W held: the stair turns
         // her), out to its top (its top doorway's balcony or deck; the fire tower's top room); the first of each style she

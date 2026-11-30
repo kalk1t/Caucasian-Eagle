@@ -3273,6 +3273,16 @@ namespace CaucasianEagle
         auto& session = GameSession(); auto& world = host.World; auto& p = world.MainPlayer; auto& kit = GetNyxaraKit();
         const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
         const bool alive = host.Combat.PlayerActionsAllowed();
+        if (mTowerGlideSet >= 0)
+        {   // (the camera brought in at a tower last frame for the engine's camera this frame, TowerStairs: the distance
+            // wanted put back first, with what the wheel changed since, before anything here reads it)
+            auto& glideCam = world.MainCamera;
+            glideCam.FollowDistance = std::clamp(mTowerGlideWas + (glideCam.FollowDistance - mTowerGlideSet), glideCam.MinFollowDistance,
+                                                 (std::max)(glideCam.MinFollowDistance, glideCam.MaxFollowDistance));
+            mTowerGlideSet = -1;
+        }
+        if (!mTowerGlideRan) { mTowerGlide = -1; mTowerGlideYawSet = false; }   // (TowerStairs not run last frame: anew)
+        mTowerGlideRan = false;
         // (Not on her way back to her soul, Q: the kit puts her on it, a straight line through all. Where it went into the
         // land, off the ground, the rule that she does not walk into the mountain put her back where she last stood (no
         // ground under her there to stand her on), frame after frame as the kit carried her on; more than the kit's
@@ -4144,8 +4154,11 @@ namespace CaucasianEagle
             {
                 cam.Yaw = std::remainder(cam.Yaw + went, XM_2PI);         // the view goes round with her
                 const bool played = session.Unattended && session.ScriptedAlongFacing;
-                const bool keyW = (allowed && IsDoorwaysKeyDown('W')) || (played && session.ScriptedMove == 'W');
-                const bool keyS = (allowed && IsDoorwaysKeyDown('S')) || (played && session.ScriptedMove == 'S');
+                // (the desktop's keys only when no test plays the game: as Press; a test's run has the game's input whatever
+                // window has the focus, and a key held in another window had stopped the stair turning her)
+                const bool desk = allowed && !session.Unattended;
+                const bool keyW = (desk && IsDoorwaysKeyDown('W')) || (played && session.ScriptedMove == 'W');
+                const bool keyS = (desk && IsDoorwaysKeyDown('S')) || (played && session.ScriptedMove == 'S');
                 going = keyW != keyS && kit.SpeedScale() > 0;
                 traceW = keyW;
                 if (!keyW && !keyS) mTowerWay = 0;
@@ -4291,6 +4304,99 @@ namespace CaucasianEagle
         if (const EaglesAscent::TowerStair* held = tower ? tower : left)
             cam.FollowDistance = (std::min)(cam.FollowDistance,
                                             (std::max)(clearOut(*held, mTowerPivotY + session.CameraPivotHeight, cam.FollowDistance), TowerCameraLeast));
+        // near its floor the camera's way out held inside the shaft's lining (out through its door the view's turn brought
+        // its jambs into it: GameConstants.h, TowerGlideDoorUp); while the camera is still out of the shaft the glide
+        // brings it in (below)
+        const auto liningBack = [&](const EaglesAscent::TowerStair& stair)
+        {   // (how far back along the view from the pivot the camera's sphere stays inside the lining)
+            const float qx = px - stair.X, qz = pz - stair.Z, qb = -(qx * sy + qz * cy);
+            const float s = -qb + std::sqrt((std::max)(0.f, qb * qb - (qx * qx + qz * qz) + stair.R * stair.R));
+            return (std::max)(TowerCameraLeast, s / (std::max)(cp, .2f) - CameraCollisionRadius - CameraCollisionSafety);
+        };
+        if (tower && std::abs(p.Position.y - tower->Floor) < TowerGlideDoorUp &&
+            std::hypot(cam.Position.x - tower->X, cam.Position.z - tower->Z) < tower->R - .2f)
+            cam.FollowDistance = (std::min)(cam.FollowDistance, liningBack(*tower));
+        // gliding in at a tower (2026-11-30, the owner: "Glide it in at towers"; GameConstants.h: TowerGlideReach): on foot
+        // near one, the distance the engine's camera will have next frame (it follows before this game's update) brought
+        // in before anything can stand between the camera and her: its way out from its pivot looked along as the engine
+        // will, and to each side of it and over and under it; eased in toward the nearest of those clear, out at the
+        // engine's own pace, never past what is clear on the way itself. In a shaft only while the camera is out of it
+        // (coming in at its door; over its top going down) or near its floor. What was wanted is put back first thing
+        // next frame (Update: mTowerGlideSet).
+        int atTower = -1;
+        if (!flying && !carried && world.RuntimeScene && world.RuntimeScene->Loaded)
+        {
+            float closest = TowerGlideReach;
+            for (size_t i = 0; i < mMap.TowerStairs.size(); ++i)
+            {
+                const auto& t = mMap.TowerStairs[i];
+                const float off = std::hypot(p.Position.x - t.X, p.Position.z - t.Z) - t.R;
+                if (off < closest && p.Position.y > t.Floor - 4 && p.Position.y < t.Top + 6) { closest = off; atTower = static_cast<int>(i); }
+            }
+            if (atTower >= 0 && in >= 0)
+            {   // (in its shaft, under its open top: the camera too; but near its floor)
+                const auto& t = mMap.TowerStairs[static_cast<size_t>(atTower)];
+                if (std::hypot(cam.Position.x - t.X, cam.Position.z - t.Z) < t.R - .2f && cam.Position.y < t.Top &&
+                    p.Position.y - t.Floor > TowerGlideDoorUp)
+                    atTower = -1;
+            }
+        }
+        const float yawTurn = dt > 0 && mTowerGlideYawSet ? std::remainder(cam.Yaw - mTowerGlideYaw, XM_2PI) / dt : 0.f;
+        const float pitchTurn = dt > 0 && mTowerGlideYawSet ? (cam.Pitch - mTowerGlidePitch) / dt : 0.f;
+        mTowerGlideYaw = cam.Yaw; mTowerGlidePitch = cam.Pitch; mTowerGlideYawSet = true; mTowerGlideRan = true;
+        if (atTower != mTowerGlideAt || std::hypot(p.Position.x - mTowerGlideX, p.Position.z - mTowerGlideZ) > 3)
+            mTowerGlide = -1;   // (another tower, or she was put elsewhere: anew from where the camera is)
+        mTowerGlideAt = atTower; mTowerGlideX = p.Position.x; mTowerGlideZ = p.Position.z;
+        if (atTower >= 0 && kit.Ready())
+        {
+            const float glideWant = cam.FollowDistance, glideY = mTowerPivotY + session.CameraPivotHeight;
+            const XMFLOAT3 glidePivot{px, glideY, pz};
+            const auto clearAt = [&](float yaw, float pitch)
+            {   // (how far out from the pivot that way the camera is clear, the engine's query: up to what is wanted)
+                const float ps = std::sin(pitch), pc = std::cos(pitch);
+                const XMFLOAT3 to{px - pc * std::sin(yaw) * glideWant, glideY - ps * glideWant, pz - pc * std::cos(yaw) * glideWant};
+                DoorwaysRuntimeCameraObstructionResult hit{};
+                QueryDoorwaysRuntimeSceneCameraObstruction(*world.RuntimeScene, glidePivot, to, CameraCollisionRadius, CameraCollisionSafety, hit);
+                return hit.Hit ? std::clamp(hit.ResolvedDistance, 0.f, glideWant) : glideWant;
+            };
+            const float onWay = clearAt(cam.Yaw, orbit);
+            const float lead = std::clamp(yawTurn * TowerGlideLead, -TowerGlideYawMost, TowerGlideYawMost);
+            const float tilt = std::clamp(pitchTurn * TowerGlideLead, -TowerGlidePitchMost, TowerGlidePitchMost);
+            const auto orbitAt = [&](float pitch)
+            {   // (an orbit's pitch as the engine's camera may have it)
+                return std::clamp(pitch, (std::min)(session.CameraMinPitch, session.CameraOrbitMaxPitch), session.CameraOrbitMaxPitch);
+            };
+            const float yawOn = cam.Yaw + lead, pitchOn = orbitAt(orbit + tilt);
+            float ahead = (std::min)({onWay, clearAt(cam.Yaw - TowerGlideYaw + (std::min)(lead, 0.f), pitchOn),
+                                      clearAt(cam.Yaw + TowerGlideYaw + (std::max)(lead, 0.f), pitchOn),
+                                      clearAt(yawOn, orbitAt(orbit + TowerGlidePitch + (std::max)(tilt, 0.f))),
+                                      clearAt(yawOn, orbitAt(orbit - TowerGlidePitch + (std::min)(tilt, 0.f)))});
+            {   // going in at its door (GameConstants.h: TowerGlideDoorDepth): toward her back; in the shaft near its floor,
+                // while the camera is still out of it, no farther than its lining back along the view
+                const auto& tg = mMap.TowerStairs[static_cast<size_t>(atTower)];
+                const float gx = p.Position.x - tg.X, gz = p.Position.z - tg.Z, gr = std::hypot(gx, gz);
+                if (std::abs(p.Position.y - tg.Floor) < TowerGlideDoorUp && gr > 1e-3f &&
+                    std::hypot(cam.Position.x - tg.X, cam.Position.z - tg.Z) > tg.R - .2f)
+                {
+                    const bool front = std::abs(std::remainder(std::atan2(gx, gz) - tg.Yaw, XM_2PI)) < std::atan2(TowerGlideDoorHalf, gr);
+                    const float goingIn = -(gx * p.ActualVelocity.x + gz * p.ActualVelocity.z) / gr;
+                    if (in == atTower) ahead = (std::min)(ahead, liningBack(tg));
+                    else if (front && gr < tg.R + TowerGlideDoorDepth && goingIn > TowerGlideDoorPace)
+                        ahead = (std::min)(ahead, TowerCameraLeast + TowerGlideDoorBack * (std::max)(0.f, gr - tg.R));
+                }
+            }
+            if (mTowerGlide < 0)
+            {   // (anew: from where the camera is)
+                const float hx = cam.Position.x - glidePivot.x, hy = cam.Position.y - glidePivot.y, hz = cam.Position.z - glidePivot.z;
+                mTowerGlide = (std::min)(glideWant, std::sqrt(hx * hx + hy * hy + hz * hz));
+            }
+            if (ahead < mTowerGlide)
+                mTowerGlide = (std::max)(mTowerGlide + (ahead - mTowerGlide) * (1 - std::exp(-dt / TowerGlideIn)), mTowerGlide - TowerGlideFastest * dt);
+            else mTowerGlide += (ahead - mTowerGlide) * std::clamp(TowerGlideOut * dt, 0.f, 1.f);
+            mTowerGlide = (std::min)({mTowerGlide, onWay, glideWant});
+            if (mTowerGlide < glideWant - .01f) { mTowerGlideWas = glideWant; mTowerGlideSet = mTowerGlide; cam.FollowDistance = mTowerGlide; }
+        }
+        else mTowerGlide = -1;
     }
 
     // The camera's lock's test (CAUCASIAN_EAGLE_DEMO=19; EaglesAscentGame.h: LockTest)
