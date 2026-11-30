@@ -52,8 +52,8 @@ Product (for the author):
 | P4 | How long should v1.0 be? The road of v0.2.0 and v0.3.0 is about two hours. |
 | P5 | (Answered November 2026 for the inventory: the game has its own growth window and suppresses the engine's.) Should the engine's level and experience system be hidden too? |
 | P6 | (Set for v0.3.0, to be approved: publisher "Giorgi Samkharadze"; icon the Eagle before the moon.) Publisher name and game icon for the installer. |
-| P8 | (0.5.6) A new player's first start is a window of 1280 x 720 (the engine's first settings: `WindowMode` Windowed). Should the game's first start be the whole screen instead? |
-| P9 | (0.5.6) The towers' stairs three times as wide (asked for 2026-11-29) need towers about 2.9 times as wide at the shaft: taller with it, or wider only? |
+| P8 | (0.5.6; answered 2026-11-30: the whole screen, built in 0.5.6) A new player's first start was a window of 1280 x 720 (the engine's first settings: `WindowMode` Windowed). Should the game's first start be the whole screen instead? |
+| P9 | (0.5.6; answered 2026-11-30: 2.9 times as large in every way, the same look) The towers' stairs three times as wide (asked for 2026-11-29) need towers about 2.9 times as wide at the shaft: taller with it, or wider only? |
 | P7 | Does the road of 0.4 stay in the game (`CaucasianEagle.exe --road`, its shortcut and `Play-TheRoad.cmd`), now that the Eagle's Ascent is the game? It costs testing each release (R15) and its assets are in every download. |
 
 ## 14.3 Keeping this plan true

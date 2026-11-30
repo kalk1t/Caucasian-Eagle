@@ -293,6 +293,7 @@ namespace CaucasianEagle
         float mTowerCutLeast = 0, mTowerCutMost = 0;   // (how far under its top her feet were where the camera cut the stair)
         int mTowerUnderTurn = 0; float mTowerLiftLeast = 0, mTowerLiftMost = 0, mTowerLiftSum = 0, mTowerBackLeast = 0, mTowerBackMost = 0;   // (a turn over her)
         std::vector<std::string> mTowerTrace; size_t mTowerTraceAt = 0; bool mTowerWasUp = true;   // (the tower test: her last frames in a shaft)
+        std::vector<std::string> mTowerFrames; bool mTowerFramesOn = false; int mTowerFilm = 0, mTowerFrameNo = 0; long long mTowerTick = 0;   // (the tower test: every frame in a tower, CAUCASIAN_EAGLE_TOWER_FRAMES; a picture every so many, CAUCASIAN_EAGLE_TOWER_FILM)
         int mTowerWay = 0, mTowerKey = 0; float mTowerOff = 0;   // (her way on a stair, 1 up it, -1 down it, as she set off, and the key she set off with; how long she has been off it)
         bool mGrowthOpen = false; float mGrowthFade = 0, mGrowthFlash = 0; int mGrowthRow = 0, mGrowthFlashRow = -1, mFormShown = 0;
         float mSavedMark = 0;                      // the "SAVED" mark's seconds left

@@ -129,6 +129,9 @@ namespace CaucasianEagle
         // longer in Prepare). CAUCASIAN_EAGLE_LOADING_SCREEN=0: the start as it was until 0.5.5, a test's baseline. The
         // load's log, if kept, gets the start's steps as they begin, the engine's with them.
         session.LoadingScreen = Env("CAUCASIAN_EAGLE_LOADING_SCREEN") != "0";
+        // A new player's first start fills the screen (0.5.6, the owner: "Whole screen"); not in a test's own settings folder
+        // (its window stays 1280 x 720) unless asked: CAUCASIAN_EAGLE_FIRST_START=whole (tools/load-test.ps1 -FirstStart)
+        session.FirstStartWholeScreen = Env("CAUCASIAN_EAGLE_USER_FOLDER").empty() || Env("CAUCASIAN_EAGLE_FIRST_START") == "whole";
         session.LoadingSteps = StartScreen::LoadingSteps(true);
         StartScreen::SetPlay(L"The Eagle's Ascent", L"Climb the Eagle's Ascent", L"from the sea to Amiran's court");
         if (!Env("CAUCASIAN_EAGLE_LOAD_LOG").empty()) LoadingState().Log = [](const std::string& what) { LoadMark(what); };
@@ -4506,6 +4509,12 @@ namespace CaucasianEagle
         {
             std::ofstream(table, std::ios::trunc) << "what\tstyle\tresult\tin_s\tup_s\tclimbed_m\tout_s\tdown_s\tcamera_out\tcamera_cut\tcut_under_top_m\tlift_m\tfollow_m\tnote\n";
             mTowerList.clear();
+            // (every frame in a tower, CAUCASIAN_EAGLE_TOWER_FRAMES=1: tower_frames.tsv, written as each tower ends; a picture every
+            // CAUCASIAN_EAGLE_TOWER_FILM frames up, on and down the first tower of each style, and every frame whose near plane cuts the stair)
+            mTowerFramesOn = !Env("CAUCASIAN_EAGLE_TOWER_FRAMES").empty(); mTowerFilm = std::atoi(Env("CAUCASIAN_EAGLE_TOWER_FILM").c_str());
+            if (mTowerFramesOn)
+                std::ofstream(std::filesystem::path(mLog).parent_path() / "tower_frames.tsv", std::ios::trunc)
+                    << "clock\ttower\tstep\tframe\tframe_ms\tdt\tx\ty\tz\tr\tup_m\tyaw\tcam_x\tcam_y\tcam_z\tcam_yaw\tcam_pitch\tfollow\tcam_back\tpivot_lift\tside\tnear\tcut\ton_stair\tspeed\tvy\tgrounded\tclip\n";
             const std::string pick = Env("CAUCASIAN_EAGLE_TOWERS");
             if (pick.empty() || pick == "all") for (size_t i = 0; i < towers.size(); ++i) mTowerList.push_back(static_cast<int>(i));
             else
@@ -4556,6 +4565,12 @@ namespace CaucasianEagle
                 mTowerDone[3] + "\t" + mTowerDone[4] + "\t" + std::to_string(mTowerCamOut) + " of " + std::to_string(mTowerCamIn) + "\t" +
                 std::to_string(mTowerCamCut) + " of " + std::to_string(mTowerCamIn) + "\t" + cutWhere + "\t" + lift + "\t" + back + "\t" + note);
             if (!ok) shot("fail");
+            if (!mTowerFrames.empty())
+            {
+                std::ofstream f(std::filesystem::path(mLog).parent_path() / "tower_frames.tsv", std::ios::app);
+                for (const auto& line : mTowerFrames) f << line << '\n';
+                mTowerFrames.clear();
+            }
             mTowerDone.clear(); ++mTowerPick; mTowerStep = 0; mTowerClock = 0;
         };
         const float inner = (std::max)(t.Newel + .55f, t.R - .8f);   // (inside its door, in the shaft)
@@ -4570,6 +4585,30 @@ namespace CaucasianEagle
             mTowerCutMost = mTowerCamCut > 0 ? (std::max)(mTowerCutMost, under) : under;
             ++mTowerCamCut;
         };
+        if ((mTowerFramesOn || mTowerFilm > 0) && mTowerStep >= 2 && mTowerStep <= 8)
+        {   // (the stair's frames: each one's time, her and the camera, whether its near plane cut the stair; its picture)
+            LARGE_INTEGER now{}, freq{}; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&freq);
+            const double ms = mTowerTick > 0 ? static_cast<double>(now.QuadPart - mTowerTick) * 1000.0 / static_cast<double>((std::max)(freq.QuadPart, 1LL)) : 0.0;
+            mTowerTick = now.QuadPart;
+            const bool cut = NearTowerStair(t, cam.Position.x, cam.Position.y, cam.Position.z, cam.NearZ * std::sqrt(1 + nearTan * nearTan * (1 + 256.f / 81.f)));
+            ++mTowerFrameNo;
+            if (mTowerFramesOn)
+            {
+                char rec[512];
+                std::snprintf(rec, sizeof rec, "%.3f\t%d\t%d\t%d\t%.2f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.3f\t%.3f\t%.3f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%d\t%d\t%.2f\t%.2f\t%d\t%s",
+                              mClock, index, mTowerStep, mTowerFrameNo, ms, dt, p.Position.x, p.Position.y, p.Position.z, r, p.Position.y - t.Floor, p.Yaw,
+                              cam.Position.x, cam.Position.y, cam.Position.z, cam.Yaw, cam.Pitch, cam.FollowDistance,
+                              std::hypot(cam.Position.x - p.Position.x, cam.Position.z - p.Position.z), mTowerPivot, mTowerSide, cam.NearZ, cut ? 1 : 0,
+                              mTowerOnStair ? 1 : 0, std::hypot(p.ActualVelocity.x, p.ActualVelocity.z), p.ActualVelocity.y, p.IsGrounded ? 1 : 0, kit.ShownClip().c_str());
+                mTowerFrames.emplace_back(rec);
+            }
+            if (mTowerFilm > 0 && mTowerDown && (mTowerStep == 4 || mTowerStep == 5 || mTowerStep == 7) && (mTowerFrameNo % mTowerFilm == 0 || cut))
+            {
+                char n[48]; std::snprintf(n, sizeof n, "f%06d_s%d%s", mTowerFrameNo, mTowerStep, cut ? "_cut" : "");
+                shot(n);
+            }
+        }
+        else mTowerTick = 0;
         switch (mTowerStep)
         {
         case 0:   // before its door, looking at it (the first of each style is also walked down and out again)

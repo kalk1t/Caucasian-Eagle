@@ -124,6 +124,10 @@ namespace CaucasianEagle
         char off[4] = {};
         session.LoadingScreen = !(GetEnvironmentVariableA("CAUCASIAN_EAGLE_LOADING_SCREEN", off, sizeof(off)) == 1 && off[0] == '0');
         session.LoadingSteps = StartScreen::LoadingSteps(false);
+        // a new player's first start fills the screen (0.5.6), as the Eagle's Ascent's (EaglesAscentGame::Configure)
+        char first[8] = {};
+        const DWORD firstLength = GetEnvironmentVariableA("CAUCASIAN_EAGLE_FIRST_START", first, sizeof(first));
+        session.FirstStartWholeScreen = session.UserDataFolder == UserDataFolder || (firstLength == 5 && std::string(first, 5) == "whole");
     }
 
     bool Game::Prepare(DoorwaysGameHost& host, std::string& error)
