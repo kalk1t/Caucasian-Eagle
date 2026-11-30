@@ -2041,7 +2041,8 @@ namespace CaucasianEagle
             return;
         }
         if (mFolkStep == 2)
-        {   // before one who stands at its place (the farthest from the terrace she stood on): it must turn to her
+        {   // before one who stands at its place (the farthest from the terrace she stood on of those free to meet her: one
+            // that met her by the stairway's foot, step 0, meets her again only MeetAgain seconds after): it must turn to her
             if (first)
             {
                 const XMFLOAT3 terrace = stair->P[std::min<size_t>(12, stair->P.size() - 2)];
@@ -2050,7 +2051,7 @@ namespace CaucasianEagle
                 {
                     if (!ofCity(i)) continue;
                     const auto s = mFolk.Look(i);
-                    if (s.Walking || s.Meeting || s.Role == CityFolk::Carrier || s.Role == CityFolk::Head) continue;
+                    if (s.Walking || s.Meeting || s.MetAgo <= CityFolk::MeetAgain || s.Role == CityFolk::Carrier || s.Role == CityFolk::Head) continue;
                     const float d = std::hypot(s.P.x - terrace.x, s.P.z - terrace.z);
                     if (d > best) { best = d; mFolkGreet = i; }
                 }
@@ -3560,7 +3561,7 @@ namespace CaucasianEagle
         // (a way back of a few metres, under PutStep, would be taken for a step of hers, and what stood between would
         // hold her short of her soul), and put her back there if they must, not where she stood before it.
         if (mMap.SoulPuts && (soulBack || kit.SoulState() == 3)) mMap.PutHere(p.Position);
-        if (!mGrowthOpen && !mStudio) TowerStairs(host, dt, allowed);   // (in a tower: its stair, her pace, the camera)
+        if (!mGrowthOpen && !mStudio && !mView.Open) TowerStairs(host, dt, allowed);   // (in a tower: its stair, her pace, the camera)
         if (mFolkOn) mFolk.Update(world, mMap, dt);   // (the cliff cities' townspeople)
         if (mSoulsOn) Souls(host, dt, alive);          // (her souls: those within her reach, those near her, those reaching her)
         if (mWaysideOn) LeftPotions(host, alive);      // (0.5.6: a potion left where its jar stood, hers within her reach once she has room)
@@ -4106,16 +4107,16 @@ namespace CaucasianEagle
         if (in != mTowerIn)
         {
             if (mTowerIn >= 0)
-            {   // out of it: the camera as it was (its pivot eased back, below)
+            {   // out of it: the camera's distance as it was (the engine lets it out at its own pace; its pivot eased back,
+                // below), but its way out held short of the stair and its near plane kept while it is in the shaft (below)
                 session.CameraLiftUnder = mTowerLiftWas;
                 if (mTowerFollowWas > 0) cam.FollowDistance = mTowerFollowWas;
-                if (mTowerNearWas > 0) cam.NearZ = mTowerNearWas;
-                mTowerFollowWas = mTowerNearWas = -1;
+                mTowerLeft = mTowerIn;
             }
             if (in >= 0)
-            {
-                mTowerLiftWas = session.CameraLiftUnder; mTowerFollowWas = cam.FollowDistance;
-                mTowerNearWas = cam.NearZ; cam.NearZ = TowerNearZ;
+            {   // (coming back in as she leaves: the camera's distance and near plane outside as they were)
+                if (mTowerLeft < 0) { mTowerFollowWas = cam.FollowDistance; mTowerNearWas = cam.NearZ; }
+                mTowerLiftWas = session.CameraLiftUnder; cam.NearZ = TowerNearZ; mTowerLeft = -1;
             }
             mTowerIn = in; mTowerOnStair = false; mTowerWay = 0;
         }
@@ -4213,6 +4214,29 @@ namespace CaucasianEagle
             session.CameraLiftUnder = 0;
             if (r > 1e-3f) sideWant = (std::max)(0.f, r - pivotR) * ((-std::cos(cam.Yaw) * dx + std::sin(cam.Yaw) * dz) / r);
         }
+        // leaving it: until she is well away and the camera out of its shaft, the camera's way out held short of its stair
+        // (below) and its near plane kept while the camera is in the shaft (2026-11-30: put back at once, it cut the steps
+        // at the door); then the near plane and the distance as they were outside
+        const EaglesAscent::TowerStair* left = nullptr;
+        if (in < 0 && mTowerLeft >= 0)
+        {
+            const auto& t = mMap.TowerStairs[static_cast<size_t>(mTowerLeft)];
+            const bool camIn = std::hypot(cam.Position.x - t.X, cam.Position.z - t.Z) < t.R + .3f && cam.Position.y > t.Floor - 1 &&
+                               cam.Position.y < t.Ceiling + 1;
+            const float herR = std::hypot(p.Position.x - t.X, p.Position.z - t.Z);
+            if (!camIn && (herR > t.R + 3 * TowerCamera || p.Position.y > t.Ceiling + 3 || p.Position.y < t.Floor - 3))
+            {
+                if (mTowerNearWas > 0) cam.NearZ = mTowerNearWas;
+                if (mTowerFollowWas > 0) cam.FollowDistance = mTowerFollowWas;
+                mTowerFollowWas = mTowerNearWas = -1; mTowerLeft = -1;
+            }
+            else
+            {
+                if (mTowerNearWas > 0) cam.NearZ = camIn ? TowerNearZ : mTowerNearWas;
+                if (mTowerFollowWas > 0) cam.FollowDistance = mTowerFollowWas;   // (each frame, then held short below)
+                left = &t;
+            }
+        }
         // the camera's pivot moved toward the newel along the camera's right (CameraSideOffset), eased in and out
         if (in >= 0 || mTowerSide != 0)
         {
@@ -4241,14 +4265,14 @@ namespace CaucasianEagle
         const float sy = std::sin(cam.Yaw), cy = std::cos(cam.Yaw);
         const float orbit = (std::min)(cam.Pitch, session.CameraOrbitMaxPitch), sp = std::sin(orbit), cp = std::cos(orbit);
         const float px = p.Position.x + cy * session.CameraSideOffset, pz = p.Position.z - sy * session.CameraSideOffset;
-        const auto clearOut = [&](float pivotY, float most)
+        const auto clearOut = [&](const EaglesAscent::TowerStair& stair, float pivotY, float most)
         {   // (how far out from a pivot that high the camera's way stays clear of the stair, up to most)
             float clear = 0;
             const int samples = static_cast<int>(std::ceil(most / .05f));
             for (int k = 1; k <= samples; ++k)
             {
                 const float d = (std::min)(.05f * static_cast<float>(k), most);
-                if (NearTowerStair(*tower, px - cp * sy * d, pivotY - sp * d, pz - cp * cy * d, TowerCameraClear)) break;
+                if (NearTowerStair(stair, px - cp * sy * d, pivotY - sp * d, pz - cp * cy * d, TowerCameraClear)) break;
                 clear = d;
             }
             return clear;
@@ -4257,16 +4281,16 @@ namespace CaucasianEagle
         if (tower)
             for (int k = 5; k > 0; --k)
                 if (const float lift = TowerPivotLift * static_cast<float>(k) / 5.f;
-                    clearOut(mTowerPivotY + session.CameraPivotHeight + lift, wantOut) >= wantOut - .05f) { pivotWant = lift; break; }
+                    clearOut(*tower, mTowerPivotY + session.CameraPivotHeight + lift, wantOut) >= wantOut - .05f) { pivotWant = lift; break; }
         if ((tower || mTowerPivot != 0) && kit.Ready())
         {
             mTowerPivot += (pivotWant - mTowerPivot) * (1 - std::exp(-dt / .25f));
             if (!tower && mTowerPivot < .002f) mTowerPivot = 0;
             session.CameraPivotHeight += mTowerPivot;
         }
-        if (tower)
+        if (const EaglesAscent::TowerStair* held = tower ? tower : left)
             cam.FollowDistance = (std::min)(cam.FollowDistance,
-                                            (std::max)(clearOut(mTowerPivotY + session.CameraPivotHeight, cam.FollowDistance), TowerCameraLeast));
+                                            (std::max)(clearOut(*held, mTowerPivotY + session.CameraPivotHeight, cam.FollowDistance), TowerCameraLeast));
     }
 
     // The camera's lock's test (CAUCASIAN_EAGLE_DEMO=19; EaglesAscentGame.h: LockTest)

@@ -476,29 +476,39 @@ namespace CaucasianEagle
     constexpr float CameraLiftUnder = 3.5f;       // m, a slope or wall behind her bringing the camera nearer than this: it rises over it
     // In a tower (2026-11-28, the owner: "the towers i want to be enterable and make circle stairs in each to walk up";
     // EaglesAscentGame::TowerStairs). On its stair she goes at most TowerTurnRate radians a second round its axis (Shift
-    // TowerTurnRun, Ctrl TowerTurnWalk): her line round the stair is 1.8 to 3.3 m across, and her jog of 9.6 m/s would take
-    // her round it once to nearly twice a second. Her line up it lies TowerLine of the tread's width out from the newel. On
-    // its floors she goes at most TowerRoomSpeed m/s. The camera stays behind her inside the shaft, at most TowerCamera m,
+    // TowerTurnRun, Ctrl TowerTurnWalk): her line round the stair is 5.4 to 9.4 m across (1.8 to 3.2 before the towers were
+    // made 2.9 times as large, 2026-11-30): in a stone tower her jog of 9.6 m/s takes her round it at 2.0 to 2.3 rad/s, in
+    // the fire and frost towers she is held to TowerTurnRate (6.5 to 8.8 m/s along her line), as fast round as before.
+    // Her line up it lies TowerLine of the tread's width out from the newel. On its floors (8.1 to 14.8 m across; 2.8 to
+    // 5.1 before) she goes at most TowerRoomSpeed m/s (3.5 before: her jog now). The camera stays behind her inside the
+    // shaft, at most TowerCamera m (2.2 before),
     // and going up or down the stair the view eases to TowerPitch (looking down: the camera over her, the steps before her
     // in sight; at her height, in a shaft 2.8 m across, it saw her back and wings and no step, 2026-11-28); the view's pitch
     // kept within TowerPitchLeast..TowerPitchMost in the shaft. It keeps TowerCameraClear from the stair as drawn (below),
     // but comes no nearer her than TowerCameraLeast for it (only where her head comes up through the top floor's opening,
     // the floor's edge just behind it: it passes through the floor there, for a step or two), and its near plane is
-    // TowerNearZ in a shaft (0.25 m outside). Its pivot is raised as far as TowerPivotLift, in fifths, as lets it go
-    // all the way out clear of the stair: in the fire towers, their turns taller, 0.43 to 0.52 m on the mean of a climb;
-    // in the stone and frost towers 0.04 to 0.05 m (up to 0.54 for moments), the camera then 0.9 to 2.2 m behind her
-    // (0.9 to 1.3 m in the fire towers' narrow shafts). Its near plane cut the stair in 2.1% of the tower test's frames,
-    // every time with her feet 1.7 to 2.5 m under the top (2026-11-28). Before (2026-11-28), its pivot always 0.55 m higher, the engine let it
-    // rise to the stair's collision, a ramp 0.36 m over the underside of the turn over her: its near plane cut into that
-    // turn in half to five in six of the frames of a climb, and the risers of the steps ahead stood across the view, on end.
+    // TowerNearZ in a shaft (0.25 m outside), kept so as she leaves it until the camera is out of the shaft (put back at
+    // once, it cut the steps at the door). Its pivot is raised as far as TowerPivotLift (0.55 before), in fifths, as lets
+    // it go all the way out clear of the stair: 1.26 to 1.59 m on the mean of a climb, the camera's distance then 3.2 to
+    // 6.0 m (3.2 to 4.7 m in the fire towers). In the tower test of 2026-11-30 (every tower, the owner's settings) its
+    // near plane cut the stair in 5 of 152,255 frames (one moment of 15 ms, 6 m under a stone tower's top; in none in
+    // an earlier run of 31 of them, nor with the camera locked), and the camera stood out of the shaft only in its
+    // door's opening at the stair's foot or over its open top. Before the towers were made 2.9 times as large (the
+    // owner: "because the stairs are so tight it was bugging camera"), the camera 0.9 to 2.2 m behind her, its near
+    // plane cut the stair in 2.1% of the frames, her feet 1.7 to 2.5 m under the top, and in a fire tower it stood
+    // behind the wall in 43 frames of a climb (2026-11-28 and 30). Before 2026-11-28, its pivot always 0.55 m higher,
+    // the engine let it rise to the stair's collision, a ramp 0.36 m over the underside of the turn over her: its near
+    // plane cut into that turn in half to five in six of the frames of a climb, and the risers of the steps ahead stood
+    // across the view, on end.
     constexpr float TowerTurnRate = 2.4f, TowerTurnRun = 3.2f, TowerTurnWalk = 1.4f;   // rad/s
-    constexpr float TowerLine = 0.6f, TowerRoomSpeed = 3.5f, TowerCamera = 2.2f;
-    constexpr float TowerPivotLift = 0.55f, TowerPitch = -0.55f, TowerPitchLeast = -1.0f, TowerPitchMost = 0.25f;   // m, rad
+    constexpr float TowerLine = 0.6f, TowerRoomSpeed = 9.6f, TowerCamera = 6.0f;
+    constexpr float TowerPivotLift = 1.6f, TowerPitch = -0.55f, TowerPitchLeast = -1.0f, TowerPitchMost = 0.25f;   // m, rad
     constexpr float TowerCameraClear = 0.15f, TowerCameraLeast = 0.9f, TowerNearZ = 0.06f;   // m
-    // A tower's stair as testing/MapLab/towerinside.py draws it (its STEP_UNDER, TOP_SLAB and HEADROOM): each step's
+    // A tower's stair as testing/MapLab/towerinside.py draws it (its STEP_UNDER, TOP_SLAB and HEADROOM; 2.9 times as much
+    // since 2026-11-30, with the towers: 0.26, 0.30 and 2.3 m before): each step's
     // underside TowerStepUnder under the line of the steps' fronts' feet; the top floor's slab TowerTopSlab thick, over all
     // but the stair's last TowerHeadroom m (its opening). Neither underside has collision (EaglesAscentGame NearTowerStair).
-    constexpr float TowerStepUnder = 0.26f, TowerTopSlab = 0.30f, TowerHeadroom = 2.3f;   // m
+    constexpr float TowerStepUnder = 0.75f, TowerTopSlab = 0.87f, TowerHeadroom = 6.67f;   // m
     constexpr float VistaPitch = 0.24f;        // rad, capture mode (CAUCASIAN_EAGLE_VISTA=1): look up at the mountain
 
     // ---- night sky (art/sky/make_sky_textures.py; drawn by AmiraniMountain, paths relative to the game folder)

@@ -20,7 +20,8 @@
 //   SELLER   at a house's door, facing out, talking with her hands
 //   HEAD     the headman, the forge mistress, the keeper: from one worker to the next, talking with each; the worker
 //            turns to listen
-// She near (MeetRange), each one stops and turns to her; one who knows a bow bows. They stand on the map's walkable ground
+// She near (MeetRange), each one stops and turns to her; one who knows a bow bows; one that has met her meets her again
+// only MeetAgain seconds after (she standing by it, it goes back to its work). They stand on the map's walkable ground
 // (the engine's own query, every frame) and keep out of the houses (their footprints); they are moved within WakeRange of
 // her, drawn within DrawRange of the camera and cast shadows within ShadowRange of it.
 // CAUCASIAN_EAGLE_FOLK=0: none (a test's baseline).
@@ -46,7 +47,7 @@ namespace CaucasianEagle
     {
     public:
         static constexpr int KindCount = 15;
-        static constexpr float WakeRange = 320.f, DrawRange = 150.f, ShadowRange = 45.f, MeetRange = 3.5f;
+        static constexpr float WakeRange = 320.f, DrawRange = 150.f, ShadowRange = 45.f, MeetRange = 3.5f, MeetAgain = 25.f;
         enum Role { Guard, Carrier, Worker, Seller, Head, RoleCount };
         static const char* KindName(int kind);   // its files' name (WindMason ...)
         static const char* RoleName(int role);
@@ -67,6 +68,7 @@ namespace CaucasianEagle
         {
             int Kind = 0, City = 0, Role = 0; DirectX::XMFLOAT3 P{}; float Yaw = 0; std::string Clip; bool Meeting = false, Walking = false;
             float Walked = 0; int Clips = 0;      // m walked since placed; how many moves it has played
+            float MetAgo = 1e9f;                  // s since it last met her (it meets her again only past MeetAgain)
         };
         int Count() const { return static_cast<int>(mPeople.size()); }
         Seen Look(int person) const;

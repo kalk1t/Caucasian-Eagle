@@ -623,7 +623,7 @@ namespace CaucasianEagle
         const float toHer = Flat(her, p.P);
         p.MetAgo += dt;
         // her near: it stops, turns to her (and bows, one who knows how)
-        if (!p.Meeting && toHer < MeetRange && std::abs(her.y - p.Ground) < 3.f && p.MetAgo > 25.f)
+        if (!p.Meeting && toHer < MeetRange && std::abs(her.y - p.Ground) < 3.f && p.MetAgo > MeetAgain)
         {
             p.Meeting = true; p.MeetClock = 0; p.Bowed = false;
             Start(p, Pick(p, m.Rest), .35f, true);
@@ -834,7 +834,7 @@ namespace CaucasianEagle
         if (p.Now >= 0) s.Clip = m.Clips[static_cast<size_t>(p.Now)].Kind + ":" + m.Clips[static_cast<size_t>(p.Now)].What;
         s.Meeting = p.Meeting;
         s.Walking = !p.Meeting && p.Listening < 0 && p.At < p.Plan.size() && p.Plan[p.At].Do == WalkTo;
-        s.Walked = p.Walked; s.Clips = p.Clips;
+        s.Walked = p.Walked; s.Clips = p.Clips; s.MetAgo = p.MetAgo;
         return s;
     }
 }

@@ -53,7 +53,8 @@ Product (for the author):
 | P5 | (Answered November 2026 for the inventory: the game has its own growth window and suppresses the engine's.) Should the engine's level and experience system be hidden too? |
 | P6 | (Set for v0.3.0, to be approved: publisher "Giorgi Samkharadze"; icon the Eagle before the moon.) Publisher name and game icon for the installer. |
 | P8 | (0.5.6; answered 2026-11-30: the whole screen, built in 0.5.6) A new player's first start was a window of 1280 x 720 (the engine's first settings: `WindowMode` Windowed). Should the game's first start be the whole screen instead? |
-| P9 | (0.5.6; answered 2026-11-30: 2.9 times as large in every way, the same look) The towers' stairs three times as wide (asked for 2026-11-29) need towers about 2.9 times as wide at the shaft: taller with it, or wider only? |
+| P9 | (0.5.6; answered 2026-11-30: 2.9 times as large in every way, the same look; built in 0.5.6) The towers' stairs three times as wide (asked for 2026-11-29) need towers about 2.9 times as wide at the shaft: taller with it, or wider only? |
+| P10 | (0.5.6) With the towers 2.9 times as large their tops' railings are too: 3.0 m over the stone tower's top floor, 3.7 m round the frost tower's, 3.9 to 5.2 m round the fire tower's crown, and she cannot see over them. Should the top floors be raised inside them, the railing about waist high again (the stair a little longer), or stay as the models have them? |
 | P7 | Does the road of 0.4 stay in the game (`CaucasianEagle.exe --road`, its shortcut and `Play-TheRoad.cmd`), now that the Eagle's Ascent is the game? It costs testing each release (R15) and its assets are in every download. |
 
 ## 14.3 Keeping this plan true

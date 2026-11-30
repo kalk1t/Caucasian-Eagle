@@ -276,10 +276,13 @@ namespace CaucasianEagle
         // turn her round a stair 1.8 to 3.3 m across at her pace), and the view goes round with her; she goes at most
         // TowerTurnRate round its axis a second, on its floors at most TowerRoomSpeed; the camera close behind her inside
         // the shaft (its pivot toward the newel, as far from the lining as it can be), the ground under it not raising it,
-        // out of the stair as drawn (TowerCameraClear from it), its near plane TowerNearZ. Out of it all is as it was.
+        // out of the stair as drawn (TowerCameraClear from it), its near plane TowerNearZ. Out of it, the camera's way out
+        // still held short of its stair and its near plane kept while the camera is in its shaft, until she is well away
+        // (mTowerLeft: the tower she has left); then all is as it was.
         void TowerStairs(Doorways::DoorwaysGameHost& host, float dt, bool allowed);
         int mTowerIn = -1; bool mTowerOnStair = false; float mTowerAngle = 0, mTowerFollowWas = -1, mTowerLiftWas = 0, mTowerSide = 0, mTowerPivot = 0;
         float mTowerNearWas = -1, mTowerPivotY = 0; bool mTowerPivotSet = false;   // (the camera's near plane outside; her height as the engine's camera follows it)
+        int mTowerLeft = -1;
         // CAUCASIAN_EAGLE_DEMO=18: the towers' test (TowerTest). Each tower (CAUCASIAN_EAGLE_TOWERS: "all", or their numbers):
         // she is put before its door, walks in, to its stair's foot and up it as a player does (W held: the stair turns
         // her), out to its top (its top doorway's balcony or deck; the fire tower's top room); the first of each style she
