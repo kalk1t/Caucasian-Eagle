@@ -240,6 +240,7 @@ namespace CaucasianEagle
         void NatureMenu(Doorways::DoorwaysGameHost& host);
         bool mNature = false; int mNatPhase = 0, mNatPick = 0, mNatBad = 0, mNatFrames = 0, mNatThrough = 0, mNatReached = 0;
         float mNatClock = 0, mNatMs = 0, mNatClosest = 0;
+        int mNatFilm = -1;   // the nature test's wind station: the last of its frames taken
         std::vector<DirectX::XMFLOAT3> mNatSpots; std::vector<EaglesAscent::Trunk> mNatTrunks; DirectX::XMFLOAT3 mNatFrom{};
         std::vector<size_t> mWaysPicks; Doorways::NyxaraKit::Keys mWaysKeys;   // stands her there (no checkpoint, no heal)
         // How a nest would sit at (x, z), about nearY: its worst step of ground under it (m), or -1 where there is no
@@ -409,6 +410,7 @@ namespace CaucasianEagle
         void StudioKeep(WorldState& world);   // moved while it is open (sent to a nest): that is where she stands now                         // her window open: the camera before her, turned by the mouse (HerShowcase.h)
         MountainView mView;                        // M: the whole mountain from outside (MountainView.h)
         float mDeadFor = 0, mRespawnAsk = 0, mClock = 0;
+        double mWindClock = 0;   // the world's time for the trees' wind (AscentTrees::SetWindTime): it pauses and slows as the world does
         std::wstring mNoticeTitle, mNoticeLine; float mNotice = 0;
         int mReached = 0;                          // the highest station she has stood at
         // the smoke test (CAUCASIAN_EAGLE_DEMO=1): every station stood on, then a take-off

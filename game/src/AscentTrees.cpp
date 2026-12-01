@@ -55,11 +55,19 @@ namespace CaucasianEagle
             char value[8] = {}; size_t got = 0;
             return !(getenv_s(&got, value, sizeof(value), "CAUCASIAN_EAGLE_GAME_TREES") == 0 && got > 1 && value[0] == '0');
         }
+
+        float TreeWindWanted()   // CAUCASIAN_EAGLE_TREE_WIND: how much wind (1 as made, 0 none); not set: 1
+        {
+            char value[16] = {}; size_t got = 0;
+            if (getenv_s(&got, value, sizeof(value), "CAUCASIAN_EAGLE_TREE_WIND") != 0 || got <= 1) return 1.f;
+            return std::clamp(static_cast<float>(std::atof(value)), 0.f, 4.f);
+        }
     }
 
     bool AscentTrees::Initialize(Renderer& renderer, const std::filesystem::path& dataFile, std::string& error)
     {
         mReady = false; mTrees.clear(); mGroups.clear(); mBlocks.clear(); Merged = 0;
+        mWind = TreeWindWanted(); mWindTime = 0;
         if (!GameTreesWanted()) return true;
         auto plants = dataFile; plants.replace_extension(".plants");
         const auto folder = Doorways::ResolveDoorwaysRuntimePath("assets/Trees");
@@ -372,6 +380,25 @@ namespace CaucasianEagle
         return gap < (b < .3f ? trunk : (std::max)(trunk, crown)) + .25f;
     }
 
+    void AscentTrees::SetWindTime(double seconds)
+    {
+        mWindTime = static_cast<float>(std::fmod((std::max)(seconds, 0.0), static_cast<double>(WindWrap)));
+    }
+
+    float AscentTrees::WindTime() const { return mWindTime; }
+
+    void AscentTrees::Wind(Material& bark, Material& leaves, const Model& model, const Variant& variant, float time) const
+    {
+        bark.Wind = leaves.Wind = bark.WindShape = leaves.WindShape = {0, 0, 0, 0};
+        if (mWind <= 0.f || model.Ground || variant.Height <= 0.f) return;
+        // the wind from about the west, veering a little either way (eight times round in WindWrap: no jump as it wraps)
+        const float way = .61f + .35f * std::sin(time * (2.f * Pi * 8.f / WindWrap));
+        const int c = model.Conifer ? 1 : 0;
+        bark.Wind = leaves.Wind = {std::cos(way), WindSway[c] * mWind, std::sin(way), time};
+        bark.WindShape = {1.f / variant.Height, 0.f, WindBob[c] * mWind, 1.f};
+        leaves.WindShape = {1.f / variant.Height, WindFlutter[c] * mWind, WindBob[c] * mWind, 1.f};
+    }
+
     void AscentTrees::Draw(Renderer& renderer, const XMFLOAT3& eye, const XMMATRIX& viewProjection)
     {
         for (int& d : Drawn) d = 0;
@@ -386,11 +413,14 @@ namespace CaucasianEagle
         leaves = bark; leaves.RoughnessFactor = .8f; leaves.SpecularColor = {.06f, .06f, .06f, 1};
         leaves.AlphaMode = Doorways::DoorwaysMaterialAlphaMode::Mask; leaves.AlphaCutoff = .5f; leaves.DoubleSided = true;
         farPic = leaves; farPic.DiffuseMap = mImpostors.Get(); farPic.AlphaCutoff = .45f; farPic.RoughnessFactor = .95f; farPic.SpecularColor = {0, 0, 0, 1};
+        const float windTime = WindTime();   // (the pictures, farPic, stay still)
         for (size_t m = 0; m < mModels.size(); ++m)
         {
             const Model& model = mModels[m]; const Kind& kind = mKinds[model.Kind];
             bark.DiffuseMap = kind.Bark.Get(); bark.NormalMap = kind.BarkNormal.Get();
             for (size_t v = 0; v < model.Variants.size(); ++v)
+            {
+                Wind(bark, leaves, model, model.Variants[v], windTime);
                 for (int lod = 0; lod < 5; ++lod)
                     for (int snow = 0; snow < 2; ++snow)
                     for (int door = 0; door < 2; ++door)
@@ -428,6 +458,7 @@ namespace CaucasianEagle
                         }
                         Drawn[lod] += static_cast<int>(ids.size());
                     }
+            }
         }
         bark.ScreenDoor = leaves.ScreenDoor = farPic.ScreenDoor = 0.f;
         const auto t2 = Clock::now();
@@ -471,10 +502,13 @@ namespace CaucasianEagle
         Material bark{}, leaves{};
         bark.TexTransform = {1, 1, 0, 0};
         leaves = bark; leaves.AlphaMode = Doorways::DoorwaysMaterialAlphaMode::Mask; leaves.AlphaCutoff = .5f; leaves.DoubleSided = true;
+        const float windTime = WindTime();   // (their shadows sway as they do: the same wind)
         for (size_t m = 0; m < mModels.size(); ++m)
         {
             const Model& model = mModels[m]; const Kind& kind = mKinds[model.Kind];
             for (size_t v = 0; v < model.Variants.size(); ++v)
+            {
+                Wind(bark, leaves, model, model.Variants[v], windTime);
                 for (int lod = 1; lod < 3; ++lod)
                     for (int snow = 0; snow < 2; ++snow)
                     {
@@ -495,6 +529,7 @@ namespace CaucasianEagle
                         if (leaves.DiffuseMap) cast(l, leaves, true);
                         Shadowed += static_cast<int>(ids.size());
                     }
+            }
         }
     }
 
@@ -504,7 +539,7 @@ namespace CaucasianEagle
         s << "trees=" << mTrees.size() << "\tmodels=" << mModels.size() << "\tgroups=" << mGroups.size() << "\tblocks=" << mBlocks.size()
           << "\tnear=" << Drawn[0] << "/" << Drawn[1] << "/" << Drawn[2] << "/" << Drawn[3] << "\tpictures=" << Drawn[4] << "\tfar_groups=" << FarGroups
           << "\tmerged=" << Merged << "\tdraws=" << Draws << "\tshadowed=" << Shadowed << std::fixed << std::setprecision(2) << "\tgather_ms=" << GatherMs
-          << "\tnear_ms=" << NearMs << "\tfar_ms=" << FarMs << "\tbuilt=" << Built;
+          << "\tnear_ms=" << NearMs << "\tfar_ms=" << FarMs << "\tbuilt=" << Built << "\twind=" << mWind;
         return s.str();
     }
 }

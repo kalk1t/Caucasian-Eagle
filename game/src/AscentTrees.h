@@ -24,6 +24,11 @@
 // foot and its top ("extent"; a log lies, its height there its length), they are 3D until they are a few pixels and
 // then not drawn, and the small ones cast shadows only within PlantShadowReach. The logs and the stakes hold her too.
 // CAUCASIAN_EAGLE_GAME_TREES=0: none drawn (tests, before/after pictures).
+// The wind (2026-12-01; the owner: "animate trees and add air steam animation for trees leaves"): every tree's model sways
+// in it, its shadow with it (the engine's vertex shaders, engine/assets/shaders/DoorwaysWind.hlsli): its trunk bends with
+// the wind and swings about that lean at its own pace (a tall tree slower), gusts run over the forest with the wind, its
+// branches bob and its leaves flutter. The pictures far off stay still (at 25 pixels a sway is under one), and so do the
+// ground's plants (a log, a stake). CAUCASIAN_EAGLE_TREE_WIND: 0 none (before/after pictures), else how much (1 as made).
 
 #include "Rendering/DoorwaysGpuMesh.h"
 #include "RenderTypes.h"
@@ -39,6 +44,7 @@
 #include <vector>
 
 class Renderer;
+struct Material;
 
 namespace CaucasianEagle
 {
@@ -54,6 +60,10 @@ namespace CaucasianEagle
         static constexpr float PlantShadowReach = 60.f;  // m: a small ground plant (radius under 3 m) casts one this near (further, a texel or two)
         static constexpr int BuildTreesPerFrame = 12000; // trees merged into far meshes a frame (one group at least)
         static constexpr unsigned KeepFrames = 1800;     // a merged mesh not drawn for this many frames is let go
+        static constexpr float WindWrap = 4096.f;        // s: the wind's clock starts again (a float keeps its fraction)
+        static constexpr float WindSway[2] = {.013f, .009f};    // a tree's top sways this share of its height (broadleaf, conifer)
+        static constexpr float WindFlutter[2] = {.03f, .012f};  // m its leaves (needles) flutter
+        static constexpr float WindBob[2] = {.07f, .04f};       // m its branches bob at the crown's edge
 
         // dataFile: the map's data file (<map>.txt); its .plants beside it. No .plants or no library: no trees, and true.
         // False only when the library is there but broken.
@@ -63,6 +73,8 @@ namespace CaucasianEagle
         // her, or that the camera is in, is drawn see-through (a screen door, SeeThroughDoor of its pixels left out), so
         // that she is never lost behind one (owner 2026-11-22: "examine camera with and around trees").
         void SetFocus(const DirectX::XMFLOAT3& chest, bool on) { mFocus = chest; mFocusOn = on; }
+        // the wind's clock: the game's world time, s (it stands still while the game does, and slows with it)
+        void SetWindTime(double seconds);
         static constexpr float SeeThroughDoor = .7f;
         int SeeThrough = 0;   // last frame: trees between the camera and her (drawn see-through unless SeeThroughOff)
         bool SeeThroughOff = false;   // (tests: CAUCASIAN_EAGLE_CAMERA_OLD=1, the trees as they were, to compare)
@@ -119,6 +131,9 @@ namespace CaucasianEagle
         // which bucket: model, variant, level (0..3 a model's level, 4 its picture), snow
         size_t Bucket(int model, int variant, int lod, int snow) const { return ((static_cast<size_t>(model) * 4 + variant) * 5 + lod) * 2 + snow; }
         void Gather(const DirectX::XMFLOAT3& eye, const DirectX::XMMATRIX& viewProjection, bool shadow);
+        // the wind on a model's bark and leaves (none on a ground plant), at the wind's time 'time' (WindTime)
+        void Wind(Material& bark, Material& leaves, const Model& model, const Variant& variant, float time) const;
+        float WindTime() const;
 
         bool mReady = false;
         std::vector<Kind> mKinds;
@@ -133,5 +148,7 @@ namespace CaucasianEagle
         std::vector<DoorwaysDMeshInstanceGpuData> mInstances;
         std::vector<std::pair<float, int>> mFar;                   // groups drawn merged this frame, by distance
         unsigned mFrame = 0;
+        float mWind = 1.f;                                          // CAUCASIAN_EAGLE_TREE_WIND (0: none)
+        float mWindTime = 0;                                        // SetWindTime's, wrapped at WindWrap
     };
 }

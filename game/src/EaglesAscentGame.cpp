@@ -737,7 +737,7 @@ namespace CaucasianEagle
         }
         if (mNatPhase == 1)
         {   // grass: stood on the way, looking along it; then to the side
-            if (mNatPick >= static_cast<int>(mNatSpots.size())) { mNatPhase = 2; mNatPick = 0; mNatClock = 0; return; }
+            if (mNatPick >= static_cast<int>(mNatSpots.size())) { mNatPhase = 4; mNatPick = 0; mNatClock = 0; mNatFilm = -1; return; }
             const auto& T = mMap.Trail;
             const XMFLOAT3 at = mNatSpots[static_cast<size_t>(mNatPick)];
             size_t i = 0; float best = 1e30f;
@@ -761,6 +761,39 @@ namespace CaucasianEagle
             return;
         }
         if (mNatPhase == 3) { NatureMenu(host); return; }
+        if (mNatPhase == 4)
+        {   // the wind (2026-12-01): the tallest tree of the trunks picked, 1.2 times its height off toward the way, the view
+            // tilted up into its crown; 40 frames 0.1 s apart (wind_00 .. wind_39: a film of its sway;
+            // CAUCASIAN_EAGLE_TREE_WIND=0, the same still)
+            constexpr int Frames = 40; constexpr float Every = .1f, Settle = 1.5f;
+            if (mNatTrunks.empty()) { mNatPhase = 2; mNatPick = 0; mNatClock = 0; return; }
+            size_t tall = 0;
+            for (size_t i = 1; i < mNatTrunks.size(); ++i) if (mNatTrunks[i].H > mNatTrunks[tall].H) tall = i;
+            const auto& t = mNatTrunks[tall];
+            const float off = std::clamp(t.H * 1.2f, 16.f, 50.f);
+            if (mNatClock < dt * 1.5f)
+            {
+                float best = 1e30f; XMFLOAT3 near2{};
+                for (const auto& q : mMap.Trail) { const float d = (q.x - t.X) * (q.x - t.X) + (q.z - t.Z) * (q.z - t.Z); if (d < best) { best = d; near2 = q; } }
+                float dx = near2.x - t.X, dz = near2.z - t.Z; const float l = std::max(.01f, std::hypot(dx, dz)); dx /= l; dz /= l;
+                mNatFrom = {t.X + dx * off, 0, t.Z + dz * off}; mNatFrom.y = mMap.Land(mNatFrom.x, mNatFrom.z);
+                Put(host, mNatFrom, std::atan2(-dx, -dz));
+            }
+            world.MainCamera.Yaw = std::atan2(t.X - mNatFrom.x, t.Z - mNatFrom.z); world.MainCamera.Pitch = .40f;
+            const int k = mNatClock > Settle ? static_cast<int>((mNatClock - Settle) / Every) : -1;
+            if (k > mNatFilm && k < Frames)
+            {
+                if (k == 0)
+                {
+                    std::ostringstream line; line << std::fixed << std::setprecision(1) << "wind\ttree_h=" << t.H << "\tfrom=" << off
+                                                  << "\tat=" << t.X << "," << t.Y << "," << t.Z << "\t" << mTrees.Report();
+                    row(line.str());
+                }
+                mNatFilm = k; mTourShot = (k < 10 ? L"wind_0" : L"wind_") + std::to_wstring(k);
+            }
+            if (mNatClock > Settle + Frames * Every + .3f) { mNatPhase = 2; mNatPick = 0; mNatClock = 0; }
+            return;
+        }
         if (mNatPhase == 2)
         {   // trees: 3.5 m from a trunk's bark, running at it for 2.4 s
             if (mNatPick >= static_cast<int>(mNatTrunks.size()))
@@ -3265,6 +3298,7 @@ namespace CaucasianEagle
         if (mGround) { GroundProbe(host); return; }
         if (mSlowMs > 0) Sleep(static_cast<DWORD>(mSlowMs));   // (a test on a slow computer's frames)
         mClock += realDt; mNotice = std::max(0.f, mNotice - realDt);
+        mWindClock += dt; mTrees.SetWindTime(mWindClock);   // (the trees' wind: the world's time)
         if (++mFrames <= 150 || (mFrames % 60 == 0 && mFrames <= 1800))
         {   // (the load's log: each of the climb's first frames, how long the one before it took)
             char line[64]; std::snprintf(line, sizeof line, "frame %d: %.1f ms", mFrames, realDt * 1000.f); LoadMark(line);

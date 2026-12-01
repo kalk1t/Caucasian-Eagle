@@ -88,6 +88,7 @@ Where a row says `Prepare`, both games set it through `PrepareNyxaraControls` (`
 | `host.World` (`WorldState`) | Reads the player and camera; writes the hero's visual offset and rotation; replaces the hero character asset; the journey moves the player back onto the road, to checkpoints, and (test pilot only) turns the camera |
 | `host.WorldRender` (`WorldRenderer`) | Loads the hero's materials; shows and hides sword materials |
 | `host.Render` (`Renderer`) | Creates effect meshes and textures; draws effects |
+| `Material::Wind`, `Material::WindShape` (0.5.6) | `AscentTrees` sets the wind on its trees' bark and leaves; the instanced vertex shaders, lit and shadow (`Color.hlsl`, `ShadowDepth.hlsl`), move each point by `DoorwaysWind.hlsli` (the per-object constants' `gWind`, `gWindShape`); zero on every other material |
 | `Renderer::LoadUiTexture`, `Renderer::DrawUiSprite` | Load the HUD atlas and draw parts of it in `DrawHud` (used only by `GameUi.cpp`) |
 | `host.Combat` (`CombatSystem`) | Checks that the player may act; applies enemy damage to the player (`ApplyIncomingDamage`); heals the player (`RestorePlayerHealth`, added in engine `aec7057`) |
 | `host.StartGame()` | Starts play without the start screen in an unattended run: the road's showcase and test pilot, and every unattended test of the Ascent (`EaglesAscentGame::Prepare`) |
@@ -96,7 +97,7 @@ The game also includes engine headers directly (`WorldState.h`, `Renderer.h`, `W
 
 ## 9.5 Engine version in use
 
-The submodule pointer is the single source of truth: `git submodule status` prints the engine commit. Each engine bump is its own commit in this repository and is noted in [`docs/changelog.md`](../docs/changelog.md). Version 0.5.5 was built with engine commit `a1a95e6` (the engine's branch `map-a-aaa`). The work of 0.5.6 (not released) needs the engine's commits of 2026-11-30 after it, which the changelog names: the loading screen (`DoorwaysLoading.h`, `LoadingScreen`, `LoadingSteps`, `DrawLoadingScreen`), `FrameCapture` and `LoadingCapture`, the `CameraLock` preference and `LookTurnedYaw` (`2165790`); a new player's first start the whole screen (`FirstStartWholeScreen`, `FreshPlayer`; `b0c5618`).
+The submodule pointer is the single source of truth: `git submodule status` prints the engine commit. Each engine bump is its own commit in this repository and is noted in [`docs/changelog.md`](../docs/changelog.md). Version 0.5.5 was built with engine commit `a1a95e6` (the engine's branch `map-a-aaa`). The work of 0.5.6 (not released) needs the engine's commits of 2026-11-30 after it, which the changelog names: the loading screen (`DoorwaysLoading.h`, `LoadingScreen`, `LoadingSteps`, `DrawLoadingScreen`), `FrameCapture` and `LoadingCapture`, the `CameraLock` preference and `LookTurnedYaw` (`2165790`); a new player's first start the whole screen (`FirstStartWholeScreen`, `FreshPlayer`; `b0c5618`); the trees' wind (`Material::Wind`, `WindShape`, `assets/shaders/DoorwaysWind.hlsli`; `9c50fcc`, 2026-12-01).
 
 ## 9.5a Game controller
 

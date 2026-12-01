@@ -487,6 +487,13 @@ None of these has been tuned by play.
 | `CameraLock` | false | | The player's camera: free at first | The engine's `DoorwaysControlPreferences`; `PlayerPreferences.ini` | player setting | The owner: "free mode will be as it is now" |
 | `FlaskSize` | 0.9 | | A left potion's flask: 0.54 m tall with its cork | `Wayside.cpp` | code | To be seen in the grass |
 | `StartScreen::LoadingSteps` | 15.5 for the Ascent, 8 for the road, step by step | s | The loading bar's measure at a computer's first start | `StartScreen.cpp` | code | Measured 2026-11-29 (`tools/load-test.ps1`, a warm disk); after the first start the computer's own times (`StartTimes.<scene>.txt`) |
+| `WindSway` | 0.013 broadleaf, 0.009 conifer | share of its height | How far a tree's top sways in the wind, at `CAUCASIAN_EAGLE_TREE_WIND` 1 (0.26 m at 20 m) | `AscentTrees.h` | code | The owner, 2026-12-01: "animate trees" |
+| `WindBob` | 0.07, 0.04 | m | How far its branches bob at the crown's edge | `AscentTrees.h` | code | |
+| `WindFlutter` | 0.03, 0.012 | m | How far its leaves (needles) flutter | `AscentTrees.h` | code | "air steam animation for trees leaves" |
+| `WindWrap` | 4096 | s | The wind's clock starts again (its veering goes round eight times in it: no jump) | `AscentTrees.h` | code | A float's fraction kept |
+| A tree's swing, gusts | 1.7 / sqrt(height / 10 m) rad/s (5 s a swing at 20 m); gusts about 9 m/s, 180 m apart | | The trunk's own pace and the waves of gust over the forest | `engine/assets/shaders/DoorwaysWind.hlsli` | code | |
+| Dressed stone | 4 m a picture, 1024 px (plain 512); ashlar courses 0.5 m; a tread's picture 1.25 m of going (`TREAD_V`); copings 0.12 m thick, 0.04 m out (`cliffcity.COPING`) | | The cities', towers' and arch walks' stone | `testing/MapLab/dressed.py`, `cliffcity.py`, `towerinside.py` | map build | The owner, 2026-12-01: "so variegated that dazzles the eyes" |
+| A slab's tone | within 4.5 % (stone), 6 % (fire), 3.5 % (frost) of the stone's either way | | How much one slab differs from the next | `dressed.SPREAD` | map build | Calm |
 | A loading frame | 30 a second at most; a tick looks every 4 ms | | How often the loading screen is drawn while the program loads | The engine's `AppGame.cpp` (`LoadingFrame`), `DoorwaysLoading.h` (`LoadingTick`) | code | |
 
 ## The Eagle's Ascent 0.5.5: her souls (2026-11-29)
