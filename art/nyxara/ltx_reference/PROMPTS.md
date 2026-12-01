@@ -25,16 +25,17 @@ Made 2026-12-01 from the game as it is now (0.5.6 in progress). Each video is a 
 | Model | LTX 2.3, text to video |
 | Frame rate | 24 fps |
 | Frames | 24 × seconds + 1, always a valid count (8n + 1): 5 s = 121, 6 s = 145, 8 s = 193, 10 s = 241, 12 s = 289 |
-| Landscape | 16:9 · 1280 × 704 |
-| Portrait | 9:16 · 704 × 1280 |
-| If a long one runs out of memory | 16:9 · 1024 × 576, or 9:16 · 576 × 1024 (or make it shorter) |
+| Size | 16:9 · 1280 × 704 for all 48 (your largest: width 1280, height 704) |
+| Upscale | your 2x spatial upscaler on each: 1280 × 704 becomes 2560 × 1408 |
+| If a long one runs out of memory | 1024 × 576 (2048 × 1152 upscaled), or make it shorter |
 | Takes | 3 seeds of each; keep the best and write its seed in the file name |
 | Negative prompt | A for a still camera, B where the camera travels beside her (below) |
 | Camera option | if your workflow has a camera-motion setting, leave it off: each prompt says what the camera does |
 
 Why these numbers:
-- **Sizes and frame counts.** LTX 2.3 needs width and height divisible by 32, and a frame count of 8n + 1. These sizes are also divisible by 64, so a two-stage workflow's half-size first pass (640 × 352 or 352 × 640) is valid too.
-- **Size and aspect.** 1280 × 704 is the most your setup makes, so every video is made at that size. Portrait (704 × 1280) is the same size turned upright: LTX 2.3 makes 9:16 natively, and a standing body gets almost twice the pixels (her height over about 1,150 px instead of about 630). Landscape is for everything that travels, swings its swords wide, ends lying down or rides. If your setup won't make 704 × 1280, make those seven (01, 08, 09, 10, 34, 35, 40) at 1280 × 704 too.
+- **Sizes and frame counts.** LTX 2.3 needs width and height divisible by 32, and a frame count of 8n + 1: 1280 × 704 and 1024 × 576 are, and the upscale's doubling keeps them so.
+- **Size and aspect.** Every video is landscape at 1280 × 704, your largest. With the height at most 704 in any shape of picture, an upright one would give a standing body no more pixels (about 630 px tall, 1,260 after the upscale), so landscape it is: it leaves room for her swords and her steps.
+- **The upscale.** Your 2x spatial upscaler doubles each video after its first pass, to 2560 × 1408: sharper hands, feet and edges help the mocap find her joints. To save time, compare a video's 3 seeds with the upscale switched off, then make the one you keep again with it on (the same seed and settings, the seed fixed): its motion should stay the same, only sharper; check that it does.
 - **Length.** 5 to 12 s each, well under your 15 s: a short video keeps her body steadier, and each one has a second before and after its move.
 - **Total.** 332 s for all 48, 344 s with the two optional ones (07b and 08b): under 6 minutes, and about 17 minutes with 3 seeds each.
 
@@ -86,16 +87,16 @@ Save them as `videos/<number>_<name>_s<seed>.mp4` in this folder, for example `v
 
 | # | Animation | In the game | Aspect | Width × height | Length | Frames | Camera |
 |---|---|---|---|---|---|---|---|
-| 01 | Stand, at ease | nothing near; loop | 9:16 | 704 × 1280 | 10 s | 241 | still |
+| 01 | Stand, at ease | nothing near; loop | 16:9 | 1280 × 704 | 10 s | 241 | still |
 | 02 | Ctrl pace | Ctrl; loop | 16:9 | 1280 × 704 | 8 s | 193 | travelling |
 | 03 | Run | W; loop | 16:9 | 1280 × 704 | 8 s | 193 | travelling |
 | 04 | Sprint | Shift; loop | 16:9 | 1280 × 704 | 8 s | 193 | travelling |
 | 05 | Backwards | S; loop | 16:9 | 1280 × 704 | 6 s | 145 | travelling |
 | 06 | Run with swords drawn | near creatures; loop | 16:9 | 1280 × 704 | 8 s | 193 | travelling |
 | 07 | Jump (07b: swords drawn) | Space | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
-| 08 | Fall (08b: swords drawn) | dropping; loop | 9:16 | 704 × 1280 | 6 s | 145 | still |
-| 09 | Drawing and sheathing | a fight begins, ends | 9:16 | 704 × 1280 | 8 s | 193 | still |
-| 10 | Guard (and E) | fighting; loop | 9:16 | 704 × 1280 | 12 s | 289 | still |
+| 08 | Fall (08b: swords drawn) | dropping; loop | 16:9 | 1280 × 704 | 6 s | 145 | still |
+| 09 | Drawing and sheathing | a fight begins, ends | 16:9 | 1280 × 704 | 8 s | 193 | still |
+| 10 | Guard (and E) | fighting; loop | 16:9 | 1280 × 704 | 12 s | 289 | still |
 | 11 | FLASH STEP | LMB | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
 | 12 | DRAW CUT | LMB | 16:9 | 1280 × 704 | 5 s | 121 | still |
 | 13 | SWALLOW DART | LMB | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
@@ -119,13 +120,13 @@ Save them as `videos/<number>_<name>_s<seed>.mp4` in this folder, for example `v
 | 31 | THREAD STEP, the way back | Q again | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
 | 32 | Struck | a blow lands | 16:9 | 1280 × 704 | 6 s | 145 | still |
 | 33 | Death | her health gone | 16:9 | 1280 × 704 | 8 s | 193 | still |
-| 34 | Take-off | Space held | 9:16 | 704 × 1280 | 6 s | 145 | still |
-| 35 | Hovering | in the air, still | 9:16 | 704 × 1280 | 8 s | 193 | still |
+| 34 | Take-off | Space held | 16:9 | 1280 × 704 | 6 s | 145 | still |
+| 35 | Hovering | in the air, still | 16:9 | 1280 × 704 | 8 s | 193 | still |
 | 36 | Flying | flying on | 16:9 | 1280 × 704 | 8 s | 193 | still, side |
 | 37 | Flying fast | Shift in flight | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
 | 38 | Climbing | flying up | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
 | 39 | Diving | flying down | 16:9 | 1280 × 704 | 6 s | 145 | still, side |
-| 40 | Landing | a flight's end | 9:16 | 704 × 1280 | 6 s | 145 | still |
+| 40 | Landing | a flight's end | 16:9 | 1280 × 704 | 6 s | 145 | still |
 | 41 | Getting on a horse | G | 16:9 | 1280 × 704 | 8 s | 193 | still |
 | 42 | On a standing horse, backing | S | 16:9 | 1280 × 704 | 10 s | 241 | still |
 | 43 | Riding at a walk | Ctrl | 16:9 | 1280 × 704 | 8 s | 193 | travelling |
@@ -141,7 +142,7 @@ Save them as `videos/<number>_<name>_s<seed>.mp4` in this folder, for example `v
 
 ### 01 · Stand, at ease (loop)
 - **In the game:** `Stand`, an 8 s loop, when nothing is near.
-- **Video:** 9:16 · 704 × 1280 · 10 s · 241 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 10 s · 241 frames · still camera · negative A.
 - **Keep:** 8 s with her feet still; the game loops it.
 
 ```text
@@ -233,11 +234,11 @@ Clean studio foley, no music, no voice: quick footsteps, a sharp push-off, a sho
 
 ### 08 · Fall (loop)
 - **In the game:** `Fall`, a 1 s loop, while she drops off a brink or a jump carries on falling.
-- **Video:** 9:16 · 704 × 1280 · 6 s · 145 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 6 s · 145 frames · still camera · negative A.
 - **Keep:** the second in the air.
 
 ```text
-A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, standing on the edge of a high platform at the top of the frame, above a deep pit of soft grey foam blocks at the bottom of the frame, in an empty motion-capture studio with a seamless light-grey backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. The camera is fixed on a tripod far back, level with the middle of the drop, three-quarters in front of her from her right, and does not move, pan, tilt or zoom; her whole body stays in frame for the whole fall. Within the first second she steps off the edge and drops about four metres, feet first, into the foam: in the air her arms rise up and out to her sides for balance, her legs bend a little and stay apart, her body stays upright and her head looks down to where she will land. Everything happens at real speed, not slow motion.
+A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, standing on the edge of a high platform at the top of the frame, above a deep pit of soft grey foam blocks at the bottom of the frame, in an empty motion-capture studio with a seamless light-grey backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. The camera is fixed on a tripod far back, level with the middle of the drop, three-quarters in front of her from her right, and does not move, pan, tilt or zoom; her whole body stays in frame for the whole fall. Within the first second she steps off the edge and drops about three metres, feet first, into the foam: in the air her arms rise up and out to her sides for balance, her legs bend a little and stay apart, her body stays upright and her head looks down to where she will land. Everything happens at real speed, not slow motion.
 ```
 Audio:
 ```text
@@ -247,7 +248,7 @@ Clean studio foley, no music, no voice: a step on a hard edge, rushing air, a de
 
 ### 09 · Drawing and sheathing the swords
 - **In the game:** `Sword_Reach`, a single pose (her hands on the handles over her shoulders). Her arms pass through it whenever her swords go from her back to her hands, or back.
-- **Video:** 9:16 · 704 × 1280 · 8 s · 193 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 8 s · 193 frames · still camera · negative A.
 - **Keep:** both halves, the draw and the sheathe.
 
 ```text
@@ -264,7 +265,7 @@ Clean studio foley, no music, no voice: two blades scraping out of leather sheat
 
 ### 10 · Guard (loop), and E
 - **In the game:** `Idle`, a 10 s loop, whenever she is on guard: in a fight, with a creature within 14 m, and for 5 s after. It is also her body while E (COCOON) closes her wings round her.
-- **Video:** 9:16 · 704 × 1280 · 12 s · 289 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 12 s · 289 frames · still camera · negative A.
 - **Keep:** 10 s with her feet still; the game loops it.
 
 ```text
@@ -595,11 +596,11 @@ A person can't fly, so she hangs in a stunt flying harness on two thin wires; th
 
 ### 34 · Take-off
 - **In the game:** Space held. A deep crouch, then two great wing beats lift her 6 m in 0.8 s.
-- **Video:** 9:16 · 704 × 1280 · 6 s · 145 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 6 s · 145 frames · still camera · negative A.
 - **Keep:** the crouch, the spring, and the first second in the air.
 
 ```text
-A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, alone in a tall, empty motion-capture studio with a seamless light-grey floor and backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. She wears a stunt flying harness under her clothes, hung from two thin wires at her hips. The camera is fixed on a tripod at chest height, three-quarters in front of her from her right, far enough back to see three metres above her head, and does not move, pan, tilt or zoom; her whole body stays in frame the whole time. She stands at ease. Within the first half second she drops into a deep crouch with her arms swung back behind her, then springs straight up as hard as she can, arms sweeping forward and up, her body stretching long; the wires carry her on up to about two metres above the floor, where she hangs with her legs straight below her and her toes pointed. Everything happens at real speed, not slow motion.
+A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, alone in a tall, empty motion-capture studio with a seamless light-grey floor and backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. She wears a stunt flying harness under her clothes, hung from two thin wires at her hips. The camera is fixed on a tripod at chest height, three-quarters in front of her from her right, far enough back to see two metres above her head, and does not move, pan, tilt or zoom; her whole body stays in frame the whole time. She stands at ease. Within the first half second she drops into a deep crouch with her arms swung back behind her, then springs straight up as hard as she can, arms sweeping forward and up, her body stretching long; the wires carry her on up to about one and a half metres above the floor, where she hangs with her legs straight below her and her toes pointed. Everything happens at real speed, not slow motion.
 ```
 Audio:
 ```text
@@ -608,7 +609,7 @@ Clean studio foley, no music, no voice: a short scuff as she crouches, a hard pu
 
 ### 35 · Hovering (loop)
 - **In the game:** in the air without going on. Upright and a little forward, legs hanging; her wings beat about 1.7 times a second, and her body bobs a little with each beat.
-- **Video:** 9:16 · 704 × 1280 · 8 s · 193 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 8 s · 193 frames · still camera · negative A.
 
 ```text
 A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, in a tall, empty motion-capture studio with a seamless light-grey floor and backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. She wears a stunt flying harness under her clothes, hung from two thin wires at her hips. The camera is fixed on a tripod at the height of her chest, three-quarters in front of her from her right, and does not move, pan, tilt or zoom; her whole body stays in frame the whole time. She hangs in the harness about two metres above the floor, hovering: upright and leaning a little forward, her arms hanging a little forward and out from her sides with soft elbows, her legs hanging below her with the knees a little bent and the toes pointing down. She bobs gently and evenly up and down, a little under twice a second, as if lifted by wing beats, her legs swinging a little with each lift. Her body stays in the middle of the frame. Everything happens at real speed, not slow motion.
@@ -668,10 +669,10 @@ Clean studio foley, no music, no voice: a rising, roaring wind, her clothes flap
 
 ### 40 · Landing
 - **In the game:** a flight's end. She lands as a bird of prey does: her wings cupped forward to brake, her feet reaching, then the crouch as she lands.
-- **Video:** 9:16 · 704 × 1280 · 6 s · 145 frames · still camera · negative A.
+- **Video:** 16:9 · 1280 × 704 · 6 s · 145 frames · still camera · negative A.
 
 ```text
-A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, standing on a platform about two and a half metres high at the top of the frame, in a tall, empty motion-capture studio with a seamless light-grey floor and backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. The camera is fixed on a tripod, three-quarters in front of her from her right, far enough back to see the platform and the floor below it; it does not move, pan, tilt or zoom, and her whole body stays in frame the whole time. Within the first half second she steps off and drops, leaning back a little, her legs reaching forward and down to meet the floor and her arms forward and out to her sides; she lands on both feet and sinks deep at the knees to absorb it, her body bowing forward over her knees, then rises and stands at ease. Everything happens at real speed, not slow motion.
+A full-body shot of a strong, athletic woman in her late twenties, about 1.80 m tall, with dark hair in a tight bun, wearing a fitted black long-sleeve top, fitted black leggings and flat black training shoes, with a bright red band on her right wrist and another on her right ankle, standing on a platform about two metres high at the top of the frame, in a tall, empty motion-capture studio with a seamless light-grey floor and backdrop, evenly lit. Two sheathed swords are strapped crossed on her back, their handles standing up over her shoulders. The camera is fixed on a tripod, three-quarters in front of her from her right, far enough back to see the platform and the floor below it; it does not move, pan, tilt or zoom, and her whole body stays in frame the whole time. Within the first half second she steps off and drops, leaning back a little, her legs reaching forward and down to meet the floor and her arms forward and out to her sides; she lands on both feet and sinks deep at the knees to absorb it, her body bowing forward over her knees, then rises and stands at ease. Everything happens at real speed, not slow motion.
 ```
 Audio:
 ```text
@@ -785,4 +786,4 @@ Clean studio foley, no music, no voice: the creak of the saddle, a soft thud of 
 
 ---
 
-Sources for LTX 2.3's rules (sizes divisible by 32, frame counts of 8n + 1, native 9:16, audio without speech weaker, the distilled model at CFG 1): [the LTX-2.3 model card](https://huggingface.co/Lightricks/LTX-2.3) and [ComfyUI's LTX-2.3 guide](https://docs.comfy.org/tutorials/video/ltx/ltx-2-3.md). The game's facts are from `game/src` as of 2026-12-01: `NyxaraKit.cpp` (the combos, the finishing kills, F, Q, E), `NyxaraFlight.h` (EAGLE), `NyxaraHorse.h` and `NyxaraRide.h` (riding), `AscentGrowth.cpp` (each gear's combo), and the kit's own list of her clips with their lengths.
+Sources for LTX 2.3's rules (sizes divisible by 32, frame counts of 8n + 1, audio without speech weaker, the distilled model at CFG 1): [the LTX-2.3 model card](https://huggingface.co/Lightricks/LTX-2.3) and [ComfyUI's LTX-2.3 guide](https://docs.comfy.org/tutorials/video/ltx/ltx-2-3.md). The game's facts are from `game/src` as of 2026-12-01: `NyxaraKit.cpp` (the combos, the finishing kills, F, Q, E), `NyxaraFlight.h` (EAGLE), `NyxaraHorse.h` and `NyxaraRide.h` (riding), `AscentGrowth.cpp` (each gear's combo), and the kit's own list of her clips with their lengths.
