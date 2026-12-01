@@ -23,12 +23,14 @@ Made 2026-12-01 from the game as it is now (0.5.6 in progress). Each video is a 
 | Setting | Value |
 |---|---|
 | Model | LTX 2.3, text to video |
+| Steps | the full model: 40 to 50 (60 only if a test shows it's better); a distilled model: its own few (about 8) |
+| Extra LoRA | none (Ingredients off) |
 | Frame rate | 24 fps |
 | Frames | 24 × seconds + 1, always a valid count (8n + 1): 5 s = 121, 6 s = 145, 8 s = 193, 10 s = 241, 12 s = 289 |
 | Size | 16:9 · 1280 × 704 for all 48 (your largest: width 1280, height 704) |
 | Upscale | your 2x spatial upscaler on each: 1280 × 704 becomes 2560 × 1408 |
 | If a long one runs out of memory | 1024 × 576 (2048 × 1152 upscaled), or make it shorter |
-| Takes | 3 seeds of each; keep the best and write its seed in the file name |
+| Takes | 3 of each, with seeds 1, 2 and 3; keep the best and write its seed in the file name |
 | Negative prompt | A for a still camera, B where the camera travels beside her (below) |
 | Camera option | if your workflow has a camera-motion setting, leave it off: each prompt says what the camera does |
 
@@ -36,6 +38,9 @@ Why these numbers:
 - **Sizes and frame counts.** LTX 2.3 needs width and height divisible by 32, and a frame count of 8n + 1: 1280 × 704 and 1024 × 576 are, and the upscale's doubling keeps them so.
 - **Size and aspect.** Every video is landscape at 1280 × 704, your largest. With the height at most 704 in any shape of picture, an upright one would give a standing body no more pixels (about 630 px tall, 1,260 after the upscale), so landscape it is: it leaves room for her swords and her steps.
 - **The upscale.** Your 2x spatial upscaler doubles each video after its first pass, to 2560 × 1408: sharper hands, feet and edges help the mocap find her joints. To save time, compare a video's 3 seeds with the upscale switched off, then make the one you keep again with it on (the same seed and settings, the seed fixed): its motion should stay the same, only sharper; check that it does.
+- **Seeds.** The seed is the random number a video starts from. Each number gives a different take of the same prompt, and the same number with the same settings gives the same video again; no number is better than another. Set the seed's "control after generate" to fixed and type 1, then 2, then 3, so the number you see is the one that made the video.
+- **Steps.** The full LTX 2.3 model is usually run at 30 to 50 steps. 60 is allowed, but takes 1.5 times as long as 40, and there are 144 takes. Try one video at 40 and at 60 with the same seed: keep 60 only if her hands and feet look better in the fastest moment. A distilled model, or the full one with the distilled LoRA, is made for few steps (about 8): leave those as they are.
+- **Extra LoRA: none.** Ingredients (ic-lora-ingredients-0.9) keeps one character, props and place the same across clips, from a reference sheet: one picture of them laid out on black that you would make first. It isn't meant for text to video without one, and it was trained smaller (768 × 448). These videos need only her motion: the mocap reads it and it goes onto Nyxara, and every prompt already describes the same performer in the same words.
 - **Length.** 5 to 12 s each, well under your 15 s: a short video keeps her body steadier, and each one has a second before and after its move.
 - **Total.** 332 s for all 48, 344 s with the two optional ones (07b and 08b): under 6 minutes, and about 17 minutes with 3 seeds each.
 
