@@ -46,7 +46,7 @@ slow motion, time-lapse, sped up, camera movement, camera shake, panning, zoomin
 ```text
 slow motion, time-lapse, sped up, camera shake, sudden camera jumps, zooming, cuts, scene change, two people, crowd, mirror, reflection, cropped body, feet out of frame, head out of frame, close-up, heavy motion blur, morphing, warped body, extra limbs, missing limbs, merged limbs, twisted joints, deformed hands, extra fingers, flickering, wings, armour, cape, skirt, dress, loose hair, glowing effects, sparks, magic, smoke, text, subtitles, watermark, logo, music video, dancing, blurry, low quality, still image
 ```
-A negative prompt only acts on the full model with CFG above 1. The distilled model runs at CFG 1 and ignores it.
+Paste A or B into the workflow's own negative prompt field, never into the prompt: there its words (slow motion, camera movement, two people) would ask for those very things. A negative prompt only acts on the full model with CFG above 1. The distilled model runs at CFG 1 and ignores it; the prompts are written to work without it.
 
 **Audio prompts.** Each one asks for sound effects only: no music (music makes these models dance) and no voice (a voice makes them move her mouth). LTX's model card says audio without speech can come out weaker; that doesn't matter here.
 
