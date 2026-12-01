@@ -24,6 +24,7 @@ namespace CaucasianEagle
         constexpr float Tiny = 1.55f, Small = 1.9f, Name = 2.4f;
         constexpr Color Sea{24 / 255.f, 46 / 255.f, 64 / 255.f, 1};   // (the picture's own edge: build_ascent_map.py's deep sea at 0.7)
         constexpr Color WayGold{1.f, .80f, .38f, 1}, RingLine{.93f, .90f, .78f, 1}, CaveLine{.86f, .42f, .26f, 1};
+        constexpr Color PathLine{.80f, .95f, .62f, 1};   // (the walk paths between the rings, 2026-12-01: a footpath's dashes)
         constexpr Color GroupRed{.92f, .30f, .26f, 1}, CaveOrange{1.f, .58f, .24f, 1};
         // the cliff cities' and the stables' colours (2026-11-28): the winds' (the first ring's grey stone), fire's, frost's
         constexpr Color CityTints[3] = {{.95f, .88f, .70f, 1}, {1.f, .52f, .24f, 1}, {.64f, .87f, 1.f, 1}};
@@ -97,6 +98,15 @@ namespace CaucasianEagle
         Open = true; mDragging = false; mGoX = mGoZ = 0;
         mWantX = mCX = her.x; mWantZ = mCZ = her.z;
         mWantScale = mScale = .55f;   // (about 1.6 km of the mountain across a 1080 p screen's map: her surroundings)
+        Clamp(); mCX = mWantX; mCZ = mWantZ; mScale = mWantScale;
+    }
+
+    void AscentMap::ShowAt(float x, float z, float span)
+    {   // (its area is known once it has been updated: a test opens it, and again a few frames on)
+        if (!mPicture) return;
+        Open = true; mDragging = false; mGoX = mGoZ = 0;
+        mWantX = mCX = x; mWantZ = mCZ = z;
+        mWantScale = mScale = span > 0 ? (std::min)(mAreaW, mAreaH) / span : FitScale();
         Clamp(); mCX = mWantX; mCZ = mWantZ; mScale = mWantScale;
     }
 
@@ -185,7 +195,7 @@ namespace CaucasianEagle
             if (dr > dl && db > dt) ui.ImagePart(mPicture.Get(), {u0, v0, u1 - u0, v1 - v0}, dl, dt, dr - dl, db - dt);
         }
 
-        // ---- lines: the rings, the caves, the way
+        // ---- lines: the rings, the walk paths between them, the caves, the way
         const auto path = [&](const std::vector<XMFLOAT3>& line, float thickness, Color c, float dash)
         {
             if (line.size() < 2) return;
@@ -205,6 +215,8 @@ namespace CaucasianEagle
         };
         if (d.Rings)
             for (const auto& ring : *d.Rings) { path(ring, 3.6f * S, Black.Fade(.35f), 0); path(ring, 1.6f * S, RingLine.Fade(.85f), 0); }
+        for (const auto* walk : d.Paths)
+            if (walk) { path(*walk, 3.f * S, Black.Fade(.45f), 0); path(*walk, 1.5f * S, PathLine.Fade(.95f), 3.5f * S); }
         for (const auto& cave : d.Caves) { path(cave, 4.5f * S, Black.Fade(.45f), 0); path(cave, 2.6f * S, CaveLine.Fade(.9f), 4 * S); }
         if (d.Trail) { path(*d.Trail, 5.2f * S, Black.Fade(.5f), 0); path(*d.Trail, 2.6f * S, WayGold, 0); }
 
@@ -349,6 +361,11 @@ namespace CaucasianEagle
                 const float cx = x + pad + 12 * S, cy = y + ui.Height(Tiny * S) * .5f;
                 if (kind == 1) { ui.Rect(cx - 11 * S, cy - 2.5f * S, 22 * S, 5 * S, Black.Fade(.6f)); ui.Rect(cx - 11 * S, cy - 1.3f * S, 22 * S, 2.6f * S, c); }
                 else if (kind == 2) { ui.Rect(cx - 11 * S, cy - 1 * S, 9 * S, 2.6f * S, c); ui.Rect(cx + 2 * S, cy - 1 * S, 9 * S, 2.6f * S, c); }
+                else if (kind == 4)   // (a footpath: short dashes on a dark line)
+                {
+                    ui.Rect(cx - 11 * S, cy - 2 * S, 22 * S, 4 * S, Black.Fade(.55f));
+                    for (int k = 0; k < 3; ++k) ui.Rect(cx - 11 * S + static_cast<float>(k) * 8 * S, cy - .9f * S, 5 * S, 1.8f * S, c);
+                }
                 else if (kind == 3) ui.Icon(HudArt::Pip, cx, cy, 12 * S, c);
                 else if (icon) ui.Icon(*icon, cx, cy, 20 * S, c);
                 ui.Text(what, x + pad + 32 * S, y, Tiny * S, Ink);
@@ -357,6 +374,7 @@ namespace CaucasianEagle
             legend(&HudArt::IconArrow, White, L"Nyxara, the way she faces", 0);
             legend(nullptr, WayGold, L"The way up", 1);
             legend(nullptr, RingLine, L"The rings round the mountain", 1);
+            legend(nullptr, PathLine, L"Footpaths up between the rings", 4);
             legend(nullptr, CaveLine, L"Caves, under the rock", 2);
             legend(&HudArt::IconWings, Gold, L"Eagle Nest: H saves", 0);
             legend(&HudArt::IconSkull, Red, L"A boss", 0);

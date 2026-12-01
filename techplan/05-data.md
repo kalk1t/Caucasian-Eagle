@@ -150,10 +150,11 @@ Read from the repository at `853d8a1` (sizes from `git ls-tree -l`; a file not i
 | `heights`, `outer`, `patch` | 1, 1, 20 | Where in `.heights` the near land's grid, the rest of the mountain and the fine grids round the wing-only stretches are |
 | `tops` | 1 | The drawn top round rock and steep land, from points 1 m apart (`DrawnTop`: on foot a face as drawn is a wall) |
 | `terrain`, `ranges` | 1, 1 | Numbers of the land as drawn (among them the height the forest stands to) [inferred from the reader; not traced further] |
-| `tread` | 8,583 | A stair's tread as drawn (her feet are set on it: `TreadTop`, `TreadCenter`) |
+| `tread` | 22,023 | A stair's tread as drawn (her feet are set on it: `TreadTop`, `TreadCenter`); 13,440 of them the footpaths' between the rings (0.5.6) |
 | `cave` | 95 | A cave's line with its half width and height at each point (kinds as written: 40 side-chamber, 21 face-chamber, 13 foot-chamber, 8 side-link, 5 side-loop, 4 face-face, 4 foot-face) |
 | `ring` | 3 | A ring round the mountain: its line (5,007, 2,548 and 1,478 points) |
 | `ringgap` | 31 | A break in a ring's way for a horse to leap: 16, 9 and 6 on the three rings, all of the kind `gorge`, 40.07 to 49.65 m wide |
+| `ringpath` | 12 | A footpath between two rings (0.5.6): its lower and its upper ring (1 to 3), its line from its foot beside the lower ring's way to its head beside the upper one's, a point about every 4 m (a branch's goes on along the path it joins: 386 and 463 points); the detailed map draws them (`EaglesAscent::RingPaths`), the walk test walks them |
 | `stable` | 6 | A ring's stable (two a ring): where it stands, where its horse waits and the way it faces, its model |
 | `city` | 3 | A cliff city: its ring, its side, how far along, its middle, its terraces (5), its style (`stone`, `fire`, `frost`) |
 | `citywalk`, `paved` | 6, 368 | A city's way up, walked by the Map Lab's city test; a city's paving (no grass grows there) |

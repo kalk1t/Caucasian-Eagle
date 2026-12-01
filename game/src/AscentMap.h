@@ -36,6 +36,8 @@ namespace CaucasianEagle
 
         bool Open = false;
         void Show(const DirectX::XMFLOAT3& her);
+        // (tests: opened over a place, 'span' metres across the shorter side of its area; 0: the whole of it)
+        void ShowAt(float x, float z, float span);
         void Hide() { Open = false; mDragging = false; }
 
         // A place on the map. Kind picks its sign; Title and Line are what the pointer over it shows; Count: a group's
@@ -46,6 +48,7 @@ namespace CaucasianEagle
         {
             const std::vector<DirectX::XMFLOAT3>* Trail = nullptr;                // the way up
             const std::vector<std::vector<DirectX::XMFLOAT3>>* Rings = nullptr;   // the trails round the mountain
+            std::vector<const std::vector<DirectX::XMFLOAT3>*> Paths;             // the walk paths between the rings
             std::vector<std::vector<DirectX::XMFLOAT3>> Caves;                    // each cave's middle line
             std::vector<Mark> Marks;
             DirectX::XMFLOAT3 Her{}; float HerYaw = 0, LookYaw = 0; bool Flying = false;

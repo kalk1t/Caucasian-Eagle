@@ -168,6 +168,11 @@ namespace CaucasianEagle
         const std::vector<Cave>& Caves() const { return mCaves; }
         // The rings round the mountain (records "ring <n> x y z ...", 2026-11-18): trails joining the main one at its bends.
         const std::vector<std::vector<DirectX::XMFLOAT3>>& Rings() const { return mRings; }
+        // The walk paths between the rings (records "ringpath <lower> <upper> <n> x y z ...", 2026-12-01, the owner: "small walk
+        // path's all over from one ring to up to an other"): each its surface's line from a ring's way up to the next ring's
+        // (rings 1 to 3); one that joins another on its way goes on along it to the upper ring.
+        struct RingPath { int Lower = 0, Upper = 0; std::vector<DirectX::XMFLOAT3> P; };
+        const std::vector<RingPath>& RingPaths() const { return mRingPaths; }
         float RingDistance(const DirectX::XMFLOAT3& p) const;   // m to the nearest point of a ring; 1e30 with none
                                                  // (on the floor grid when the map has one: the carved rock's ledges included)
         const Zone* ZoneAt(float y) const;
@@ -282,6 +287,7 @@ namespace CaucasianEagle
         std::vector<Tread> mTreads;
         std::vector<Cave> mCaves;
         std::vector<std::vector<DirectX::XMFLOAT3>> mRings;
+        std::vector<RingPath> mRingPaths;
         std::unordered_map<long long, std::vector<int>> mTreadCells;
         // On foot in a cave (2026-11-20, the owner: "nyxara falls out of walls from caves"): the tube's collision is
         // walkable only (the engine stops no one at it), so she is held inside its walls and under its roof here.

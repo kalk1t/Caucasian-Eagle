@@ -184,6 +184,12 @@ namespace CaucasianEagle
                 if (in >> n) for (int i = 0; i < n; ++i) { XMFLOAT3 q; if (!(in >> q.x >> q.y >> q.z)) break; r.push_back(q); }
                 if (r.size() >= 2) mRings.push_back(std::move(r));
             }
+            else if (word == "ringpath")   // (the walk paths between the rings, 2026-12-01)
+            {
+                RingPath rp; int n = 0;
+                if (in >> rp.Lower >> rp.Upper >> n) for (int i = 0; i < n; ++i) { XMFLOAT3 q; if (!(in >> q.x >> q.y >> q.z)) break; rp.P.push_back(q); }
+                if (rp.P.size() >= 2) mRingPaths.push_back(std::move(rp));
+            }
             else if (word == "cave")
             {
                 std::string kind; int n = 0; Cave c;

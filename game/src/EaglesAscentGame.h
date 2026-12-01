@@ -332,6 +332,22 @@ namespace CaucasianEagle
         bool mLockTest = false, mLockBusy = false; int mLockStep = -1, mLockBad = 0, mLockOnce = 0;
         float mLockClock = 0, mLockMost = 0, mLockTook = -1, mLockHer = 0, mLockView = 0, mLockHerWas = 0, mLockViewWas = 0, mLockPitch = 0;
         DirectX::XMFLOAT3 mLockFrom{}, mLockHome{}; Doorways::NyxaraKit::Keys mLockKeys;
+        // CAUCASIAN_EAGLE_DEMO=20: the walk paths between the rings (PathTest, 2026-12-01). Each path (CAUCASIAN_EAGLE_PATHS:
+        // "all", or their numbers), its line taken from its lower ring's way to its upper ring's: first its collision under
+        // every point of it (walkable ground within a metre of its surface); then she is put on its lower ring beside its foot,
+        // steps onto it and walks up it and onto the upper ring as a player does (W held,
+        // Shift where it runs on straight, her facing 4.5 m ahead on its line), and down it again to where she began
+        // (CAUCASIAN_EAGLE_PATHS_DOWN=0: up only). A way fails where she leaves it (3 m off its line), drops 1.5 m under its
+        // surface, is 2.5 s in the air, stands 6 s with no headway or takes too long. path.tsv beside the evidence: each way's
+        // seconds, metres, climb, the most she was off its line and under its surface, her seconds in the air; PATH_PASS or
+        // PATH_FAIL. Pictures (CAUCASIAN_EAGLE_TOUR_SHOTS): at each foot and head, on the first of each pair of rings low, at a
+        // bend and high; with the HUD, the mountain in 3D and the detailed map over the first path, and the whole map.
+        void PathTest(Doorways::DoorwaysGameHost& host, float dt);
+        bool mPathTest = false, mPathBoth = true, mPathUp = true, mPathMapped = false;
+        int mPathBad = 0, mPathPick = 0, mPathStep = -1, mPathAt = 0, mPathPics = 0;
+        float mPathClock = 0, mPathStill = 0, mPathOff = 0, mPathUnder = 0, mPathBest = 0, mPathAir = 0, mPathAirRun = 0;
+        std::vector<int> mPathList; std::vector<float> mPathS; std::string mPathGround; float mPathMap[3]{};
+        std::vector<DirectX::XMFLOAT3> mPathLine;   // (its line as walked: from its lower ring's way to its upper ring's)
         // the finishers' tour (CAUCASIAN_EAGLE_TOUR_FINISH=1 with the creatures' tour): her finishing kill of every creature
         // of the road where it stands; the one she finishes, which finisher, how many of each, none with room, nowhere
         // to stand, she off her ground

@@ -284,6 +284,7 @@ namespace CaucasianEagle
         mFolkTest = Env(DemoEnvironmentVariable) == "17";    // the cliff cities' townspeople (FolkTest)
         mTowerTest = Env(DemoEnvironmentVariable) == "18";   // the towers' stairs, each climbed to its top (TowerTest)
         mLockTest = Env(DemoEnvironmentVariable) == "19";    // the camera free and locked (LockTest)
+        mPathTest = Env(DemoEnvironmentVariable) == "20";    // the walk paths between the rings, each walked up and down (PathTest)
         if (mLockTest) GetNyxaraKit().SetAutoKeys(&mLockKeys);   // (her click)
         // a test's camera whatever the settings say (CAUCASIAN_EAGLE_CAMERA_LOCK: 1 locked, 0 free), so that any test
         // played as a player can be run with her camera locked
@@ -383,7 +384,7 @@ namespace CaucasianEagle
         mGrowth = mSavedGrowth; AscentGrowth::Clamp(mGrowth); mFormShown = AscentGrowth::Form(mGrowth);
         mWaysideOn = !mSmoke && !mClimb && !mTour;   // (the map's and the creatures' tests: no jars)
         mSoulsOn = mWaysideOn;                       // (nor souls standing about)
-        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest && !mLockTest;   // (the souls' test: none to come at her while it puts her about)
+        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest && !mLockTest && !mPathTest;   // (the souls' test: none to come at her while it puts her about)
         if (mCreaturesOn)
         {
             BeginLoadingStep("ascent: creatures");
@@ -449,15 +450,15 @@ namespace CaucasianEagle
             mFlairBlue = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "blue";   // (to compare: before her first gear SKY WHEEL in her own blue, as it was for a day)
             mFlairThird = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "third";
         }
-        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest || mLockTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
-        if (mRideTest || mLockTest)
+        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest || mLockTest || mPathTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
+        if (mRideTest || mLockTest || mPathTest)
         {   // (a new climb, its save beside its evidence)
             mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
-            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLockTest ? "lock.sav" : "ride.sav"); mSaveTest = true; }
+            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLockTest ? "lock.sav" : mPathTest ? "path.sav" : "ride.sav"); mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mGrowth = mSavedGrowth;
         }
-        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest || mLockTest)
+        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest || mLockTest || mPathTest)
         {
             session.Unattended = true;
             std::ofstream(mLog) << "seconds\tevent\tstation\tx\ty\tz\tgrounded\tmissing_ground\tflight\n";
@@ -3300,6 +3301,7 @@ namespace CaucasianEagle
         // M: the whole mountain from outside, to turn and look over (MountainView.h). The game stands still; M or Esc closes it.
         if (MountainView::Tried() && !mView.Open && mClock > 1 && mClock < 1.5f) mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach());
         if (mMapTest) MapTest(host, realDt);
+        if (mPathTest) PathTest(host, realDt);   // (before the maps' own frames below: it opens them for its pictures)
         // M: the mountain in 3D, as before 0.5.2's detailed map (owner, 2026-11-21: "i like old map better for M"); Tab
         // from it the detailed map (AscentMap) and back; M or Esc closes either
         // (Tab opened her quests in 0.5.4: since 0.5.5 it only goes between the two.) It is read here once a frame, and never
@@ -3745,6 +3747,7 @@ namespace CaucasianEagle
             const auto& p = context.World.MainPlayer;
             AscentMap::Data d;
             d.Trail = &mMap.Trail; d.Rings = &mMap.Rings();
+            for (const auto& walk : mMap.RingPaths()) d.Paths.push_back(&walk.P);   // (the walk paths between the rings)
             for (const auto& cave : mMap.Caves())
             {
                 std::vector<XMFLOAT3> line;
@@ -4620,6 +4623,248 @@ namespace CaucasianEagle
                 finish();
             }
             return;
+        }
+    }
+
+    // The walk paths' test (CAUCASIAN_EAGLE_DEMO=20; EaglesAscentGame.h: PathTest)
+    void EaglesAscentGame::PathTest(DoorwaysGameHost& host, float dt)
+    {
+        auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& cam = world.MainCamera;
+        const auto& kit = GetNyxaraKit();
+        session.ScriptedMove = 0; session.ScriptedFast = false; session.ScriptedAlongFacing = true; session.ScriptedSteer = 0;
+        if (mClock < 3) return;
+        host.Combat.RestorePlayerHealth(world, 10000);
+        const auto table = std::filesystem::path(mLog).parent_path() / "path.tsv";
+        const auto row = [&](const std::string& text) { std::ofstream(table, std::ios::app) << text << '\n'; };
+        const auto num = [](float v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); return std::string(b); };
+        const auto& paths = mMap.RingPaths();
+        if (mPathStep < 0)
+        {
+            std::ofstream(table, std::ios::trunc) << "path\trings\tway\tresult\tseconds\tmetres\tclimbed_m\toff_line_m\tunder_m\tair_s\tground\tnote\n";
+            mPathList.clear();
+            const std::string pick = Env("CAUCASIAN_EAGLE_PATHS");
+            if (pick.empty() || pick == "all") for (size_t i = 0; i < paths.size(); ++i) mPathList.push_back(static_cast<int>(i));
+            else
+            {
+                std::istringstream in(pick); std::string w;
+                while (std::getline(in, w, ','))
+                    if (const int i = std::atoi(w.c_str()); !w.empty() && i >= 0 && i < static_cast<int>(paths.size())) mPathList.push_back(i);
+            }
+            mPathBoth = Env("CAUCASIAN_EAGLE_PATHS_DOWN") != "0";
+            int pairs[2] = {};
+            for (const auto& rp : paths) ++pairs[rp.Lower >= 2 ? 1 : 0];
+            row("paths\t" + std::to_string(paths.size()) + "\tring 1 to 2: " + std::to_string(pairs[0]) + ", ring 2 to 3: " + std::to_string(pairs[1]) +
+                "\t\t\t\t\t\t\t\t\ttested " + std::to_string(mPathList.size()) + (mPathBoth ? ", up and down" : ", up"));
+            if (paths.empty() || mPathList.empty()) { row("NO_PATHS"); ++mPathBad; }
+            mPathPick = 0; mPathStep = 0; mPathClock = 0; mPathMapped = false;
+            return;
+        }
+        if (mPathPick >= static_cast<int>(mPathList.size()))
+        {
+            row(mPathBad == 0 ? "PATH_PASS" : "PATH_FAIL\tbad=" + std::to_string(mPathBad));
+            Evidence(world, mPathBad == 0 ? "PATH_PASS" : "PATH_FAIL");
+            session.ScriptedAlongFacing = false;
+            mPathTest = false; PostQuitMessage(mPathBad == 0 ? 0 : 2);
+            return;
+        }
+        const int index = mPathList[static_cast<size_t>(mPathPick)];
+        const auto& walk = paths[static_cast<size_t>(index)];
+        // its line as she walks it: from its lower ring's way (4 m from the ring's line) through its own points to its upper
+        // ring's way (mPathLine, made as each path begins); up it, or down it (backwards)
+        const auto& line = mPathLine;
+        const int n = mPathStep == 0 ? 0 : static_cast<int>(line.size());
+        mPathClock += dt;
+        const auto pt = [&](int i) -> const XMFLOAT3& { return line[static_cast<size_t>(mPathUp ? i : n - 1 - i)]; };
+        const auto S = [&](int i) { return mPathS[static_cast<size_t>(i)]; };
+        const std::string name = "path_" + std::to_string(index) + "_ring" + std::to_string(walk.Lower) + "to" + std::to_string(walk.Upper);
+        bool firstOfPair = true;
+        for (int k = 0; k < mPathPick; ++k)
+            if (paths[static_cast<size_t>(mPathList[static_cast<size_t>(k)])].Lower == walk.Lower) firstOfPair = false;
+        const auto shot = [&](const std::string& what)
+        { if (!mTourShots.empty()) { const std::string s = name + (mPathUp ? "_up_" : "_down_") + what; mTourShot = std::wstring(s.begin(), s.end()); } };
+        const auto hudShot = [&](const std::string& what) { if (!mTourShots.empty()) { const std::string s = name + "_" + what; mHudShot = std::wstring(s.begin(), s.end()); } };
+        const auto measure = [&]()
+        {   // (m along its line from where she sets off, on this way)
+            mPathS.assign(static_cast<size_t>(n), 0.f);
+            for (int i = 1; i < n; ++i) mPathS[static_cast<size_t>(i)] = S(i - 1) + std::hypot(pt(i).x - pt(i - 1).x, pt(i).z - pt(i - 1).z);
+            mPathAt = 0; mPathBest = 0; mPathStill = 0; mPathOff = 0; mPathUnder = 0; mPathAir = 0; mPathAirRun = 0; mPathPics = 0; mPathClock = 0;
+        };
+        const auto toward = [&](float x, float z) { p.Yaw = std::atan2(x - p.Position.x, z - p.Position.z); };
+        const auto view = [&](float yaw) { cam.Yaw = std::remainder(cam.Yaw + std::remainder(yaw - cam.Yaw, XM_2PI) * (std::min)(1.f, dt * 5), XM_2PI); };
+        const auto record = [&](bool ok, const std::string& note)
+        {
+            if (!ok) { ++mPathBad; shot("fail"); }
+            const bool measured = n > 1 && mPathS.size() == static_cast<size_t>(n);
+            row(std::to_string(index) + "\t" + std::to_string(walk.Lower) + " to " + std::to_string(walk.Upper) + "\t" + (mPathUp ? "up" : "down") + "\t" +
+                (ok ? "PASS" : "FAIL") + "\t" + num(mPathClock) + "\t" + num(measured ? S(n - 1) : 0.f) + "\t" + num(measured ? pt(n - 1).y - pt(0).y : 0.f) + "\t" +
+                num(mPathOff) + "\t" + num(mPathUnder) + "\t" + num(mPathAir) + "\t" + mPathGround + "\t" + note);
+        };
+        const auto next = [&]() { ++mPathPick; mPathStep = 0; mPathClock = 0; mPathGround.clear(); };
+        switch (mPathStep)
+        {
+        case 0:   // its line, from ring to ring
+        {
+            mPathUp = true; mPathLine.clear();
+            const auto& rings = mMap.Rings();
+            const auto onRing = [&](int ring, const XMFLOAT3& q, XMFLOAT3& at)
+            {   // (the point of the ring's way 4 m from its line toward q, its nearest)
+                if (ring < 1 || ring > static_cast<int>(rings.size())) return false;
+                const XMFLOAT3* c = nullptr; float best = 1e30f;
+                for (const auto& r : rings[static_cast<size_t>(ring - 1)])
+                    if (const float d = std::hypot(r.x - q.x, r.z - q.z); d < best) { best = d; c = &r; }
+                if (!c || best < 4.5f || best > 30.f) return false;
+                at = {c->x + (q.x - c->x) * 4.f / best, c->y, c->z + (q.z - c->z) * 4.f / best};
+                return true;
+            };
+            XMFLOAT3 from{}, to{};
+            if (walk.P.size() < 2 || !onRing(walk.Lower, walk.P.front(), from) || !onRing(walk.Upper, walk.P.back(), to))
+            { record(false, "its ends are not beside its rings' ways"); next(); return; }
+            mPathLine.push_back(from); mPathLine.insert(mPathLine.end(), walk.P.begin(), walk.P.end()); mPathLine.push_back(to);
+            mPathStep = 1; mPathClock = 0;
+            return;
+        }
+        case 1:   // its collision under its line (walkable ground within a metre of it; at an end of its surface, 0.3 m in from
+                  // it too); then she is put on its lower ring beside its foot, facing it
+        {
+            measure();
+            int missing = 0, first = -1; float worst = 0;
+            if (world.RuntimeScene)
+                for (int i = 0; i < n; ++i)
+                {
+                    const XMFLOAT3& q = pt(i);
+                    const auto ground = [&](float x, float z, float y) { return QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, y - 1.f, y + .6f); };
+                    auto hit = ground(q.x, q.z, q.y);
+                    for (int k = -1; k <= 1 && !hit.Hit; k += 2)
+                        if (const int j = i + k; j >= 0 && j < n)
+                        {
+                            const XMFLOAT3& o = pt(j); const float l = (std::max)(std::hypot(o.x - q.x, o.z - q.z), 1e-3f);
+                            hit = ground(q.x + (o.x - q.x) * .3f / l, q.z + (o.z - q.z) * .3f / l, q.y + (o.y - q.y) * .3f / l);
+                        }
+                    if (!hit.Hit) { if (first < 0) first = i; ++missing; }
+                    else worst = (std::max)(worst, std::abs(hit.GroundY - q.y));
+                }
+            mPathGround = std::to_string(n - missing) + " of " + std::to_string(n) + " points, within " + num(worst) + " m";
+            if (!world.RuntimeScene || missing > 0)
+            {
+                record(false, world.RuntimeScene ? "no walkable ground within a metre under " + std::to_string(missing) + " of its points, the first " + num(S(first)) + " m along it"
+                                                 : "no scene to look in");
+                next(); return;
+            }
+            Put(host, pt(0), std::atan2(pt(1).x - pt(0).x, pt(1).z - pt(0).z));
+            mPathStep = 2; mPathClock = 0;
+            return;
+        }
+        case 2:   // she stands on the ring beside its foot
+            if (mPathClock > 1.2f && mPathClock - dt <= 1.2f) shot("1_foot");
+            if (mPathClock < 1.6f) return;
+            if (std::hypot(p.Position.x - pt(0).x, p.Position.z - pt(0).z) > 1.5f || std::abs(p.Position.y - pt(0).y) > 1.2f)
+            { record(false, "no ground on the ring beside its foot: she is " + num(p.Position.y - pt(0).y) + " m from it"); next(); return; }
+            mPathStep = (!mPathMapped && !mTourShots.empty()) ? 10 : 3; mPathClock = 0;
+            return;
+        case 3:   // up it (or down): W held, Shift where it runs on straight; her facing 4.5 m ahead on its line
+        {
+            // her place on it: the nearest of its spans from the last one found on (by her height too: its legs lie over one
+            // another up the slope), how far along, off its line, its surface's height there
+            int at = mPathAt; float along = 0, off = 0, surf = pt(0).y, best = 1e30f;
+            for (int i = (std::max)(0, mPathAt - 6), last = (std::min)(n - 2, mPathAt + 60); i <= last; ++i)
+            {
+                const XMFLOAT3& a = pt(i); const XMFLOAT3& b = pt(i + 1);
+                const float ex = b.x - a.x, ez = b.z - a.z, l2 = (std::max)(ex * ex + ez * ez, 1e-6f);
+                const float t = std::clamp(((p.Position.x - a.x) * ex + (p.Position.z - a.z) * ez) / l2, 0.f, 1.f);
+                const float h = std::hypot(a.x + ex * t - p.Position.x, a.z + ez * t - p.Position.z), y = a.y + (b.y - a.y) * t;
+                const float d = std::hypot(h, p.Position.y - y);
+                if (d < best) { best = d; at = i; along = S(i) + t * (S(i + 1) - S(i)); off = h; surf = y; }
+            }
+            mPathAt = at;
+            const float length = S(n - 1);
+            float tx = pt(n - 1).x, tz = pt(n - 1).z;
+            for (int i = at; i < n - 1; ++i)
+                if (S(i + 1) >= along + 4.5f)
+                {
+                    const float f = (along + 4.5f - S(i)) / (std::max)(S(i + 1) - S(i), 1e-4f);
+                    tx = pt(i).x + (pt(i + 1).x - pt(i).x) * f; tz = pt(i).z + (pt(i + 1).z - pt(i).z) * f;
+                    break;
+                }
+            bool straight = true;
+            const float h0 = std::atan2(pt(at + 1).x - pt(at).x, pt(at + 1).z - pt(at).z);
+            for (int i = at + 1; i < n - 1 && S(i) < along + 16.f; ++i)
+                if (std::abs(std::remainder(std::atan2(pt(i + 1).x - pt(i).x, pt(i + 1).z - pt(i).z) - h0, XM_2PI)) > .6f) { straight = false; break; }
+            toward(tx, tz); view(p.Yaw); session.ScriptedMove = 'W'; session.ScriptedFast = straight;
+            mPathOff = (std::max)(mPathOff, off); mPathUnder = (std::max)(mPathUnder, surf - p.Position.y);
+            if (!p.IsGrounded) { mPathAir += dt; mPathAirRun += dt; } else mPathAirRun = 0;
+            if (along > mPathBest + .5f) { mPathBest = along; mPathStill = 0; } else mPathStill += dt;
+            // (pictures: on the first of each pair of rings, a quarter of the way, at the first bend past a third, at seven tenths)
+            if (firstOfPair && mPathUp)
+            {
+                if (!(mPathPics & 1) && along > .25f * length) { mPathPics |= 1; shot("2_low"); }
+                else if (!(mPathPics & 2) && !straight && along > .33f * length) { mPathPics |= 2; shot("3_bend"); }
+                else if (!(mPathPics & 4) && along > .7f * length) { mPathPics |= 4; shot("4_high"); }
+            }
+            else if (firstOfPair && !(mPathPics & 1) && along > .5f * length) { mPathPics |= 1; shot("2_half"); }
+            const std::string where = " at " + num(along) + " m of " + num(length) + " (" + kit.ShownClip() + ", " + (p.IsGrounded ? "grounded" : "in the air") + ", " +
+                                      num(std::hypot(p.ActualVelocity.x, p.ActualVelocity.z)) + " m/s)";
+            if (off > 3.f) { record(false, "left it: " + num(off) + " m off its line" + where); next(); }
+            else if (surf - p.Position.y > 1.5f) { record(false, "under its surface by " + num(surf - p.Position.y) + " m" + where); next(); }
+            else if (mPathAirRun > 2.5f) { record(false, "2.5 s in the air" + where); next(); }
+            else if (mPathStill > 6.f) { record(false, "6 s with no headway" + where); next(); }
+            else if (mPathClock > length / 2.5f + 60.f) { record(false, "too long: " + num(mPathClock) + " s" + where); next(); }
+            else if (at >= n - 2 && std::hypot(p.Position.x - pt(n - 1).x, p.Position.z - pt(n - 1).z) < 1.5f) { mPathStep = 4; mPathStill = 0; }
+            return;
+        }
+        case 4:   // at its end, on the ring: she stands there; then down it again, or the next path
+            mPathStill += dt;
+            if (mPathStill > 1.f && mPathStill - dt <= 1.f) shot(mPathUp ? "5_head" : "5_foot_again");
+            if (mPathStill < 1.6f) return;
+            if (!p.IsGrounded || std::abs(p.Position.y - pt(n - 1).y) > 1.2f)
+            { record(false, "not standing on the ring at its end: " + num(p.Position.y - pt(n - 1).y) + " m from it"); next(); return; }
+            record(true, "");
+            if (mPathUp && mPathBoth) { mPathUp = false; measure(); mPathStep = 3; }
+            else next();
+            return;
+        case 10:   // (once, over the first path) the mountain in 3D, at her
+            if (mPathClock < .2f) return;
+            if (!mView.Open) mView.Toggle(session, cam, mMap.Trail, mMap.Summit, mMap.Reach());
+            mView.Explored = true; mViewHome = true;
+            mPathStep = 11; mPathClock = 0;
+            return;
+        case 11:
+            if (mPathClock > 2.5f && mPathClock - dt <= 2.5f) hudShot("map_3d");
+            if (mPathClock > 2.6f && mPathClock - dt <= 2.6f)
+            {   // then from out over the mountain's side, looking in toward the summit, the whole path in view
+                float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+                for (const auto& q : line) { x0 = (std::min)(x0, q.x); x1 = (std::max)(x1, q.x); z0 = (std::min)(z0, q.z); z1 = (std::max)(z1, q.z); }
+                const float cx = (x0 + x1) * .5f, cz = (z0 + z1) * .5f;
+                const XMFLOAT3 top = mMap.Trail.empty() ? XMFLOAT3{cx, 0, cz + 1} : mMap.Trail.back();
+                mView.Focus.x = cx; mView.Focus.z = cz;
+                mView.Yaw = std::atan2(top.x - cx, top.z - cz); mView.Pitch = -.6f;
+                mView.Dist = (std::max)(x1 - x0, z1 - z0) * 1.5f + 250.f;
+            }
+            if (mPathClock > 5.f && mPathClock - dt <= 5.f) hudShot("map_3d_path");
+            if (mPathClock < 5.5f) return;
+            mView.Hide(session, cam);
+            {   // the detailed map over the whole path
+                float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+                for (const auto& q : line) { x0 = (std::min)(x0, q.x); x1 = (std::max)(x1, q.x); z0 = (std::min)(z0, q.z); z1 = (std::max)(z1, q.z); }
+                mPathMap[0] = (x0 + x1) * .5f; mPathMap[1] = (z0 + z1) * .5f; mPathMap[2] = (std::max)(x1 - x0, z1 - z0) * 1.15f + 120.f;
+                mChart.ShowAt(mPathMap[0], mPathMap[1], mPathMap[2]);
+            }
+            mPathStep = 12; mPathClock = 0;
+            return;
+        case 12:
+            if (mPathClock > .4f && mPathClock - dt <= .4f) mChart.ShowAt(mPathMap[0], mPathMap[1], mPathMap[2]);   // (its area known now)
+            if (mPathClock > 1.4f && mPathClock - dt <= 1.4f) hudShot("map_path");
+            if (mPathClock < 1.8f) return;
+            mChart.ShowAt(0, 0, 0);
+            mPathStep = 13; mPathClock = 0;
+            return;
+        case 13:   // the whole map
+            if (mPathClock > .4f && mPathClock - dt <= .4f) mChart.ShowAt(0, 0, 0);
+            if (mPathClock > 1.4f && mPathClock - dt <= 1.4f) hudShot("map_whole");
+            if (mPathClock < 1.8f) return;
+            mChart.Hide(); session.FreeCursor = false; mPathMapped = true;
+            mPathStep = 3; mPathClock = 0;
+            return;
+        default: return;
         }
     }
 
