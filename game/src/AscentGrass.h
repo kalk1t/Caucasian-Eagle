@@ -56,7 +56,7 @@ namespace CaucasianEagle
             Doorways::DoorwaysGpuMesh Light, Thick;
             int LightTufts = 0, ThickTufts = 0;
             bool HasThick = false;
-            unsigned Used = 0;
+            double Used = 0;                       // (mNow when last drawn)
             DirectX::XMFLOAT3 Tint{1, 1, 1};
         };
         void Build(Renderer& renderer, int cx, int cz, bool thick, Square& square);
@@ -64,7 +64,7 @@ namespace CaucasianEagle
 
         const EaglesAscent* mMap = nullptr;
         bool mReady = false;
-        unsigned mFrame = 0;
+        double mNow = 0;                                  // the steady clock at this Draw (s)
         // the splat: RGBA8, mW x mH texels of Res m from (mX0, mZ0); a: meadow forest scree sand, b: trail moss snow rock
         std::vector<unsigned char> mA, mB;
         int mW = 0, mH = 0;

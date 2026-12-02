@@ -1571,7 +1571,10 @@ namespace Doorways
         if (first) { mDashFirst = true; mDashOwed = 0; }
         const V3 d = to - from;
         const float len = Len(d);
-        if (len < .03f) return;
+        // (her way counted however short its pieces: until 2026-12-01 a piece under 3 cm was dropped; drawn between the
+        // engine's slices of 1/60 s, she goes a few centimetres a frame at a high frame rate)
+        mDashOwed += len;
+        if (len < 1e-4f) return;
         const V3 way = d * (1 / len), side = Norm(Cross(way, Up), {1, 0, 0}), over = Cross(side, way);
         const int which = Which();
         const float feetY = GroundAt(from, from.y - 1.f) + .08f;
@@ -1584,7 +1587,6 @@ namespace Doorways
             if (which == 8) Puffs(from, 6, .5f, 1.1f, look.Dark, .6f, 1.f, .4f, 0, way * -1.5f);
             if (which == 1 || which == 4) Puffs({from.x, feetY + .2f, from.z}, 4, .4f, .9f, look.Dark, .4f, .9f, .4f, 0, way * -2.f);
         }
-        mDashOwed += len;
         for (int guard = 0; mDashOwed >= .22f && guard < 40; ++guard)
         {
             mDashOwed -= .22f;

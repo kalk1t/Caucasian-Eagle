@@ -59,7 +59,7 @@ namespace CaucasianEagle
         static constexpr float ShadowReach = 150.f;      // m: trees this near cast shadows
         static constexpr float PlantShadowReach = 60.f;  // m: a small ground plant (radius under 3 m) casts one this near (further, a texel or two)
         static constexpr int BuildTreesPerFrame = 12000; // trees merged into far meshes a frame (one group at least)
-        static constexpr unsigned KeepFrames = 1800;     // a merged mesh not drawn for this many frames is let go
+        static constexpr double KeepSeconds = 30;        // a merged mesh not drawn this long is let go (until 2026-12-01 1800 frames: 30 s at 60 frames a second, 3.75 s at 480)
         static constexpr float WindWrap = 4096.f;        // s: the wind's clock starts again (a float keeps its fraction)
         static constexpr float WindSway[2] = {.013f, .009f};    // a tree's top sways this share of its height (broadleaf, conifer)
         static constexpr float WindFlutter[2] = {.03f, .012f};  // m its leaves (needles) flutter
@@ -121,7 +121,7 @@ namespace CaucasianEagle
             DirectX::XMFLOAT3 Min{1e9f, 1e9f, 1e9f}, Max{-1e9f, -1e9f, -1e9f};
             float Reach = 8;                           // the largest Reach among its trees
             bool Pictures = false;                     // any of its trees has a picture (a group of plants only is never merged)
-            Doorways::DoorwaysGpuMesh FarMesh; int FarTrees = 0; bool FarBuilt = false; unsigned LastDrawn = 0;
+            Doorways::DoorwaysGpuMesh FarMesh; int FarTrees = 0; bool FarBuilt = false; double LastDrawn = 0;   // (LastDrawn: mNow then)
         };
         struct Block { int All = -1; std::vector<int> Parts; };   // Parts: the groups of its squares
         bool LoadLibrary(Renderer& renderer, const std::filesystem::path& folder, std::string& error);
@@ -147,7 +147,7 @@ namespace CaucasianEagle
         DirectX::XMFLOAT3 mFocus{}; bool mFocusOn = false;
         std::vector<DoorwaysDMeshInstanceGpuData> mInstances;
         std::vector<std::pair<float, int>> mFar;                   // groups drawn merged this frame, by distance
-        unsigned mFrame = 0;
+        double mNow = 0, mSwept = 0;                               // the steady clock at this Draw (s); when unseen meshes were last looked for
         float mWind = 1.f;                                          // CAUCASIAN_EAGLE_TREE_WIND (0: none)
         float mWindTime = 0;                                        // SetWindTime's, wrapped at WindWrap
     };

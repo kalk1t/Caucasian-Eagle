@@ -307,6 +307,7 @@ namespace CaucasianEagle
         void CaveEnds();                 // which ends of each cave are open (Load)
         float mPut = PutStep;          // this frame's longest step that is a step (KeepOutOfRock: PutStep, PutSpeed)
         DirectX::XMFLOAT3 mFlown{}, mStood{}; bool mHasFlown = false, mHasStood = false, mJumped = false; float mAir = 0; float mSlideStill = 0; DirectX::XMFLOAT3 mSlideAnchor{}; float mSlidAgo = 1;
+        float mLastWayX = 0, mLastWayZ = 1, mLastWayAgo = 1e9f;   // her way as she last moved (KeepOutOfRock's brink rule), and how long ago
         float mInRock = 0;             // seconds she has been falling inside the mountain
         // The ground's look (record "terrain x0 z0 width depth snowline sea", 2026-11-18): the splat <map>.splat_a.dds
         // and .splat_b.dds covers that rectangle; the engine's terrain shader draws the ML_Terrain* materials with it.

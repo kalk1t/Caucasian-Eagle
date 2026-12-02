@@ -3296,6 +3296,7 @@ namespace CaucasianEagle
     void EaglesAscentGame::Update(DoorwaysGameHost& host, float dt, float realDt, bool inputAllowed)
     {
         if (mGround) { GroundProbe(host); return; }
+        mViewYawPlaced = host.World.MainCamera.Yaw;   // (the engine has just placed the camera by it: TowerStairs)
         if (mSlowMs > 0) Sleep(static_cast<DWORD>(mSlowMs));   // (a test on a slow computer's frames)
         mClock += realDt; mNotice = std::max(0.f, mNotice - realDt);
         mWindClock += dt; mTrees.SetWindTime(mWindClock);   // (the trees' wind: the world's time)
@@ -3693,8 +3694,13 @@ namespace CaucasianEagle
     {
         mRenderer = &renderer;
         mMap.DrawModels(renderer, world, viewProjection, 0);
-        {   // (the trees between the camera and her drawn see-through, while the camera follows her)
-            const auto& her = world.MainPlayer.Position; const auto& eye = world.MainCamera.Position;
+        if (mTowerFramesOn)
+        {   // (the tower test's record: the camera as this frame is drawn, written with the next frame's record)
+            mTowerShown = world.MainCamera.Position; mTowerShownYaw = world.MainCamera.Yaw; mTowerShownPitch = world.MainCamera.Pitch;
+        }
+        {   // (the trees between the camera and her drawn see-through, while the camera follows her: where she is drawn,
+            // Player::DrawnOffset)
+            const XMFLOAT3 her = Doorways::DoorwaysPlayerDrawnPosition(world.MainPlayer); const auto& eye = world.MainCamera.Position;
             const XMFLOAT3 chest{her.x, her.y + 1.2f, her.z};
             const float dx = chest.x - eye.x, dy = chest.y - eye.y, dz = chest.z - eye.z;
             mTrees.SetFocus(chest, dx * dx + dy * dy + dz * dz < 30.f * 30.f);
@@ -3707,12 +3713,13 @@ namespace CaucasianEagle
         {   // her gear's lights: on her wings, at her blades and at her feet, in its colour (THE HIGHLANDS gold, AMIRANI'S
             // FIRE embers, MOONLIT moonlight)
             const auto& her = world.MainPlayer;
+            const XMFLOAT3 herAt = Doorways::DoorwaysPlayerDrawnPosition(her);   // (on her as she is drawn: Player::DrawnOffset)
             const float tall = 1 + FormScale * static_cast<float>(AscentGrowth::Form(mGrowth));
             const XMFLOAT3 forward{std::sin(her.Yaw), 0, std::cos(her.Yaw)}, side{std::cos(her.Yaw), 0, -std::sin(her.Yaw)};
             const auto light = [&](const AscentGrowth::Tint& tint, float t, XMFLOAT3 local, float size, float alpha)
             {
                 const XMFLOAT4 color{tint.R, tint.G, tint.B, alpha * (.8f + .2f * std::sin(mClock * 2.6f + local.x * 3))};
-                mWayside.Glow({her.Position.x + side.x * local.x + forward.x * local.z, her.Position.y + local.y * tall, her.Position.z + side.z * local.x + forward.z * local.z},
+                mWayside.Glow({herAt.x + side.x * local.x + forward.x * local.z, herAt.y + local.y * tall, herAt.z + side.z * local.x + forward.z * local.z},
                               size * (1 + .12f * t), color);
             };
             if (const int gear = AscentGrowth::Form(mGrowth))
@@ -4141,6 +4148,7 @@ namespace CaucasianEagle
     {
         auto& world = host.World; auto& p = world.MainPlayer; auto& session = GameSession(); auto& cam = world.MainCamera;
         auto& kit = GetNyxaraKit();
+        const XMFLOAT3 drawn = Doorways::DoorwaysPlayerDrawnPosition(p);   // where she is drawn (Player::DrawnOffset): the view's way round her, below
         const bool flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
         const bool carried = kit.Riding() || kit.SoulState() == 1 || kit.SoulState() == 3;   // (on a horse; her soul throwing her, pulling her back)
         int in = -1;
@@ -4173,6 +4181,10 @@ namespace CaucasianEagle
             const auto& t = mMap.TowerStairs[static_cast<size_t>(in)];
             const float dx = p.Position.x - t.X, dz = p.Position.z - t.Z;
             const float r = std::hypot(dx, dz), a = std::atan2(dx, dz);
+            // (and where she is drawn round it: the view, and she with it, go round as she is drawn, below. Until 2026-12-01 as
+            // the engine's slices of 1/60 s put her: at 120 frames a second and more they went round only on the frames that
+            // moved her, two degrees at a time, and the whole picture turned in jerks)
+            const float seenX = drawn.x - t.X, seenZ = drawn.z - t.Z, seenR = std::hypot(seenX, seenZ), seenA = std::atan2(seenX, seenZ);
             const float yawWas = p.Yaw; bool traceW = false; int traceUp = -1;   // (the tower test's trace, below)
             // where she is on the stair: the turn of it nearest her feet, at her angle round it
             float turned = std::remainder(a - t.Start, XM_2PI);
@@ -4181,8 +4193,8 @@ namespace CaucasianEagle
             const float sweep = t.Sweep();
             const bool onStair = r > t.Newel && turned > -.12f && turned < sweep + .05f &&
                                  std::abs(p.Position.y - t.At(std::clamp(turned, 0.f, sweep))) < .9f;
-            const float went = mTowerOnStair && onStair ? std::clamp(std::remainder(a - mTowerAngle, XM_2PI), -.5f, .5f) : 0.f;
-            mTowerOnStair = onStair; mTowerAngle = a;
+            const float went = mTowerOnStair && onStair ? std::clamp(std::remainder(seenA - mTowerAngle, XM_2PI), -.5f, .5f) : 0.f;
+            mTowerOnStair = onStair; mTowerAngle = seenA;
             mTowerOff = onStair ? 0.f : mTowerOff + dt;
             if (mTowerOff > .3f) mTowerWay = 0;
             const float line = t.Newel + TowerLine * (t.R - t.Newel);   // (her line up it)
@@ -4204,7 +4216,9 @@ namespace CaucasianEagle
                     // way; kept while that key is held: a frame finding her facing across it does not turn her round): round
                     // it by the chord of a frame's step, and back toward her line within a metre or so
                     const float speed = std::hypot(p.ActualVelocity.x, p.ActualVelocity.z);
-                    const float chord = .5f * speed * dt / (std::max)(r, .3f);
+                    // (her step: the engine's slice of 1/60 s at the least, 2026-12-01; a frame's time at 120 frames a second
+                    // and more was a fraction of it, and she went round wide of her line)
+                    const float chord = .5f * speed * (std::max)(dt, 1.f / 60.f) / (std::max)(r, .3f);
                     const float back = std::clamp(1.2f * (r - line), -.5f, .5f);
                     const float up = a + XM_PIDIV2 + back + chord, down = a - XM_PIDIV2 - back - chord;
                     const bool facesUp = std::cos(p.Yaw - (a + XM_PIDIV2)) >= 0;
@@ -4217,6 +4231,18 @@ namespace CaucasianEagle
                     p.Yaw = std::remainder(p.Yaw + std::remainder(face - p.Yaw, XM_2PI) * (std::min)(1.f, dt * 14), XM_2PI);
                     // going on (W), the view comes round behind her
                     if (keyW) cam.Yaw = std::remainder(cam.Yaw + std::remainder(p.Yaw - cam.Yaw, XM_2PI) * (1 - std::exp(-dt / .35f)), XM_2PI);
+                }
+                // the camera's place turned about her with the view (2026-12-01): the engine placed it before this update by
+                // the view's yaw then (mViewYawPlaced), and the frame is drawn along the yaw the view has now; so turned by what
+                // the view has turned since, about where she is drawn, less the turn of TowerViewLag as she goes round (the
+                // place's lag at 30 frames a second), its place and the way it looks go together. Until now that lag was a
+                // frame's turn: her place in the picture went with the frame rate, and at frames of uneven times it shook
+                const float viewTurn = std::remainder(cam.Yaw - mViewYawPlaced, XM_2PI);
+                const float viewLag = dt > 1e-5f ? std::clamp(went / dt * TowerViewLag, -TowerViewLagMost, TowerViewLagMost) : 0.f;
+                if (const float swing = viewTurn - viewLag; std::abs(viewTurn) < .5f && swing != 0)
+                {
+                    const float vx = cam.Position.x - drawn.x, vz = cam.Position.z - drawn.z, cs = std::cos(swing), sn = std::sin(swing);
+                    cam.Position.x = drawn.x + vx * cs + vz * sn; cam.Position.z = drawn.z - vx * sn + vz * cs;
                 }
             }
             // her pace: round the stair at most TowerTurnRate a second (Shift TowerTurnRun, Ctrl TowerTurnWalk); on its floors
@@ -4262,7 +4288,7 @@ namespace CaucasianEagle
             cam.FollowDistance += (behind - cam.FollowDistance) * (1 - std::exp(-dt / .2f));
             wantOut = behind;
             session.CameraLiftUnder = 0;
-            if (r > 1e-3f) sideWant = (std::max)(0.f, r - pivotR) * ((-std::cos(cam.Yaw) * dx + std::sin(cam.Yaw) * dz) / r);
+            if (seenR > 1e-3f) sideWant = (std::max)(0.f, seenR - pivotR) * ((-std::cos(cam.Yaw) * seenX + std::sin(cam.Yaw) * seenZ) / seenR);   // (as she is drawn)
         }
         // leaving it: until she is well away and the camera out of its shaft, the camera's way out held short of its stair
         // (below) and its near plane kept while the camera is in the shaft (2026-11-30: put back at once, it cut the steps
@@ -4295,14 +4321,15 @@ namespace CaucasianEagle
             session.CameraSideOffset = mTowerSide;
         }
         // her height as the engine's camera follows it (CameraController::UpdateFollow: eased by CameraPivotSmoothing, in the
-        // air four times faster, at most CameraPivotLagMost from hers; anew after a jump of 3 m)
-        if (session.CameraPivotSmoothing > 0 && mTowerPivotSet && dt > 0 && std::abs(p.Position.y - mTowerPivotY) <= 3)
+        // air four times faster, at most CameraPivotLagMost from hers; anew after a jump of 3 m), from where she is drawn
+        // (Player::DrawnOffset), as it follows her
+        if (session.CameraPivotSmoothing > 0 && mTowerPivotSet && dt > 0 && std::abs(drawn.y - mTowerPivotY) <= 3)
         {
-            mTowerPivotY += (p.Position.y - mTowerPivotY) * (1 - std::exp(-dt / (session.CameraPivotSmoothing * (p.IsGrounded ? 1.f : .25f))));
+            mTowerPivotY += (drawn.y - mTowerPivotY) * (1 - std::exp(-dt / (session.CameraPivotSmoothing * (p.IsGrounded ? 1.f : .25f))));
             if (session.CameraPivotLagMost > 0)
-                mTowerPivotY = std::clamp(mTowerPivotY, p.Position.y - session.CameraPivotLagMost, p.Position.y + session.CameraPivotLagMost);
+                mTowerPivotY = std::clamp(mTowerPivotY, drawn.y - session.CameraPivotLagMost, drawn.y + session.CameraPivotLagMost);
         }
-        else mTowerPivotY = p.Position.y;
+        else mTowerPivotY = drawn.y;
         mTowerPivotSet = true;
         // the camera out of the stair: its way out from its pivot (where the engine will put it: CameraPivotHeight over her
         // height as it follows it, CameraSideOffset along the view's right; the orbit's pitch at most CameraOrbitMaxPitch)
@@ -4314,7 +4341,7 @@ namespace CaucasianEagle
         const EaglesAscent::TowerStair* tower = in >= 0 ? &mMap.TowerStairs[static_cast<size_t>(in)] : nullptr;
         const float sy = std::sin(cam.Yaw), cy = std::cos(cam.Yaw);
         const float orbit = (std::min)(cam.Pitch, session.CameraOrbitMaxPitch), sp = std::sin(orbit), cp = std::cos(orbit);
-        const float px = p.Position.x + cy * session.CameraSideOffset, pz = p.Position.z - sy * session.CameraSideOffset;
+        const float px = drawn.x + cy * session.CameraSideOffset, pz = drawn.z - sy * session.CameraSideOffset;
         const auto clearOut = [&](const EaglesAscent::TowerStair& stair, float pivotY, float most)
         {   // (how far out from a pivot that high the camera's way stays clear of the stair, up to most)
             float clear = 0;
@@ -4923,7 +4950,7 @@ namespace CaucasianEagle
             mTowerFramesOn = !Env("CAUCASIAN_EAGLE_TOWER_FRAMES").empty(); mTowerFilm = std::atoi(Env("CAUCASIAN_EAGLE_TOWER_FILM").c_str());
             if (mTowerFramesOn)
                 std::ofstream(std::filesystem::path(mLog).parent_path() / "tower_frames.tsv", std::ios::trunc)
-                    << "clock\ttower\tstep\tframe\tframe_ms\tdt\tx\ty\tz\tr\tup_m\tyaw\tcam_x\tcam_y\tcam_z\tcam_yaw\tcam_pitch\tfollow\tcam_back\tpivot_lift\tside\tnear\tcut\ton_stair\tspeed\tvy\tgrounded\tclip\n";
+                    << "clock\ttower\tstep\tframe\tframe_ms\tdt\tx\ty\tz\tr\tup_m\tyaw\tcam_x\tcam_y\tcam_z\tcam_yaw\tcam_pitch\tfollow\tcam_back\tpivot_lift\tside\tnear\tcut\ton_stair\tspeed\tvy\tgrounded\tclip\tdraw_x\tdraw_y\tdraw_z\tshown_x\tshown_y\tshown_z\tshown_yaw\tshown_pitch\n";
             const std::string pick = Env("CAUCASIAN_EAGLE_TOWERS");
             if (pick.empty() || pick == "all") for (size_t i = 0; i < towers.size(); ++i) mTowerList.push_back(static_cast<int>(i));
             else
@@ -5003,12 +5030,15 @@ namespace CaucasianEagle
             ++mTowerFrameNo;
             if (mTowerFramesOn)
             {
-                char rec[512];
-                std::snprintf(rec, sizeof rec, "%.3f\t%d\t%d\t%d\t%.2f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.3f\t%.3f\t%.3f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%d\t%d\t%.2f\t%.2f\t%d\t%s",
+                char rec[640];
+                const XMFLOAT3 drawnAt = Doorways::DoorwaysPlayerDrawnPosition(p);
+                std::snprintf(rec, sizeof rec, "%.3f\t%d\t%d\t%d\t%.2f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.3f\t%.3f\t%.3f\t%.4f\t%.4f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%d\t%d\t%.2f\t%.2f\t%d\t%s\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.4f\t%.4f",
                               mClock, index, mTowerStep, mTowerFrameNo, ms, dt, p.Position.x, p.Position.y, p.Position.z, r, p.Position.y - t.Floor, p.Yaw,
                               cam.Position.x, cam.Position.y, cam.Position.z, cam.Yaw, cam.Pitch, cam.FollowDistance,
                               std::hypot(cam.Position.x - p.Position.x, cam.Position.z - p.Position.z), mTowerPivot, mTowerSide, cam.NearZ, cut ? 1 : 0,
-                              mTowerOnStair ? 1 : 0, std::hypot(p.ActualVelocity.x, p.ActualVelocity.z), p.ActualVelocity.y, p.IsGrounded ? 1 : 0, kit.ShownClip().c_str());
+                              mTowerOnStair ? 1 : 0, std::hypot(p.ActualVelocity.x, p.ActualVelocity.z), p.ActualVelocity.y, p.IsGrounded ? 1 : 0, kit.ShownClip().c_str(),
+                              drawnAt.x, drawnAt.y, drawnAt.z,   // (draw_*: where she is drawn, Player::DrawnOffset)
+                              mTowerShown.x, mTowerShown.y, mTowerShown.z, mTowerShownYaw, mTowerShownPitch);   // (shown_*: the camera as the frame before was drawn, Draw)
                 mTowerFrames.emplace_back(rec);
             }
             if (mTowerFilm > 0 && mTowerDown && (mTowerStep == 4 || mTowerStep == 5 || mTowerStep == 7) && (mTowerFrameNo % mTowerFilm == 0 || cut))
@@ -5366,7 +5396,8 @@ namespace CaucasianEagle
         }
         mSoulsFrom = p.Position; mSoulsFromSet = true;
         mStanding.Show(mSoulsFx, p.Position, world.MainCamera.Position, element);
-        const auto reached = mSoulsFx.Update(dt, {p.Position.x, p.Position.y + 1.1f * tall, p.Position.z});
+        const XMFLOAT3 herDrawn = Doorways::DoorwaysPlayerDrawnPosition(p);   // (the souls fly into her as she is drawn: Player::DrawnOffset)
+        const auto reached = mSoulsFx.Update(dt, {herDrawn.x, herDrawn.y + 1.1f * tall, herDrawn.z});
         if (reached.Total > 0)
         {
             mSoulsOnWay = (std::max)(0, mSoulsOnWay - reached.Total);

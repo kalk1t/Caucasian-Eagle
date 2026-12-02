@@ -540,6 +540,10 @@ namespace CaucasianEagle
     constexpr float TowerGlideYaw = .30f, TowerGlideYawMost = .70f, TowerGlidePitch = .12f, TowerGlidePitchMost = .50f;   // rad
     constexpr float TowerGlideLead = .30f, TowerGlideIn = .12f, TowerGlideOut = 8.f;          // s, s, a second
     constexpr float TowerGlideFastest = 45.f;                     // m/s
+    // On a tower's stair (2026-12-01; EaglesAscentGame::TowerStairs): the camera's place kept behind the view's turn round
+    // the tower by the turn of TowerViewLag s, as the frames at 30 a second had it (the engine places the camera by the
+    // view's yaw of the frame before), at every frame rate; TowerViewLagMost rad at the most
+    constexpr float TowerViewLag = 1.f / 30.f, TowerViewLagMost = .15f;
     constexpr float CameraCollisionRadius = .20f, CameraCollisionSafety = .18f;   // m: the engine's own (CameraController)
     constexpr float VistaPitch = 0.24f;        // rad, capture mode (CAUCASIAN_EAGLE_VISTA=1): look up at the mountain
 

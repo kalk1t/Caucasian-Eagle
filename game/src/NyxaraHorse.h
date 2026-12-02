@@ -141,7 +141,8 @@ namespace Doorways
         void Update(WorldState& world, const Controls& keys, float dt, std::wstring& notice);
         // Her pose on it, after her clip's (her picture's own offsets put to nothing first: the kit)
         void PoseRider(const WorldState& world, const DoorwaysSkeleton& skeleton, DoorwaysSkeletonPose& pose, const DoorwaysSkeletonPose* grip = nullptr);   // (grip: a pose of hers with her fists closed)
-        void Draw(Renderer& renderer, const DirectX::XMMATRIX& viewProjection);
+        // (rider: how far from her place she is drawn this frame, Player::DrawnOffset: the horse she is on is drawn as far)
+        void Draw(Renderer& renderer, const DirectX::XMMATRIX& viewProjection, const DirectX::XMFLOAT3& rider = {});
 
         // effects asked for this frame (the kit makes them, as its sparks)
         struct Spark

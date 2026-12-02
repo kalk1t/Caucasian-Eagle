@@ -5052,8 +5052,8 @@ namespace CaucasianEagle
             {
                 const Sample& s = mSamples[std::clamp(static_cast<int>((CageEnd(a, end) + end * WallStandOff) / mStep), 0, static_cast<int>(mSamples.size()) - 1)];
                 if (LenXZ(Sub(s.P, eye)) > 220) continue;
-                // the line of sight from the camera to her, stopping a little short of her
-                const XMFLOAT3 her = world.MainPlayer.Position;
+                // the line of sight from the camera to her as she is drawn (Player::DrawnOffset), stopping a little short of her
+                const XMFLOAT3 her = Doorways::DoorwaysPlayerDrawnPosition(world.MainPlayer);
                 XMFLOAT3 sight = Sub(her, eye); sight.y = 0;
                 const float sightLength = std::max(.01f, LenXZ(sight) - 1.2f);
                 sight = Norm(sight);

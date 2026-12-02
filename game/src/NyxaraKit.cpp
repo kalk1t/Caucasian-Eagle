@@ -234,7 +234,7 @@ namespace Doorways
         constexpr float FlyLeanHover = .07f, FlyLeanFast = 1.05f, FlyLeanSpeed = 7.f;
         constexpr float RiseLifts = .4f, LandReachTime = .4f;
         constexpr float CastRange = 7, CastRate = 1.7f, CastSwordSpeed = 26, CastWait = .22f, CastDash = 12;
-        constexpr float CastSpin = 2.6f, CastAirEvery = .012f, CastAirRound = .8f, CastAirLife = .3f;
+        constexpr float CastSpin = 2.6f, CastAirRate = 60.f, CastAirRound = .8f, CastAirLife = .3f;   // (CastAirRate: pairs of streaks a second)
         constexpr float CastFallSeconds = .35f, CastDownSeconds = .9f, CastRiseSeconds = .6f, CastFallen = 1.45f;
         constexpr int CastKick = 40;
         // her swords stick in the middle of its body (CastMiddle of its height), at least CastLowest up (0.35 until
@@ -1108,7 +1108,7 @@ namespace Doorways
         XMFLOAT2 CarriedGo{0, 0}; bool WasCarried = false, Freed = false;
         float Throttle = 0, FullSpeed = 3.2f, GlideLose = 0; XMFLOAT2 Glide{0, 0}, Went{0, 0};   // gathering speed; carried on after the key (m/s, x and z); how she went a frame ago
         std::vector<XMFLOAT4> ArmTo;       // her arms' turns in the clip she changes to, a frame ago (kept the same way round)
-        float LeanYaw = 0, LeanSpeed = 0, TurnRate = 0, Gain = 0, LeanRoll = 0, LeanPitch = 0; bool LeanKnown = false;
+        float LeanYaw = 0, LeanSpeed = 0, TurnRate = 0, Gain = 0, LeanRoll = 0, LeanPitch = 0, LeanSince = 0, GainHeld = 0; bool LeanKnown = false;
         // A change of clip: what she was doing is carried on and dies away (per joint: how far the old pose was from
         // the new one, and how fast it was moving), instead of a mix with the old pose held still.
         std::vector<XMFLOAT3> CarryAt, CarryGo, CarryTurn, CarrySpin;
@@ -1125,7 +1125,7 @@ namespace Doorways
         // (F, her slide) where she was a frame ago, how far it has carried her (m), how far on the game is next told of a
         // blow, and the creatures it has cut: which, how far she has gone within reach of it, how many times
         struct SlideCut { int Who; float In; int Times; float X, Z; };   // (X, Z: where it stood when her way first met it)
-        XMFLOAT3 SlideWas{}; float SlideGone = 0, SlideTold = 0; std::vector<SlideCut> SlideCuts;
+        XMFLOAT3 SlideWas{}, SlideDrawnWas{}; float SlideGone = 0, SlideTold = 0; std::vector<SlideCut> SlideCuts;   // (SlideDrawnWas: her wake's last end, as drawn)
         bool SlideWake = false;   // (her flair's wake of it has begun)
         float Pace = 1;   // how fast her attacks and skills play (the Character Lab's trial: half; NyxaraKit::Update sets it)
         // a style's move (StartMove): which, by which button (0 left, 1 right), the creature it was aimed at, its next blow,
@@ -1255,7 +1255,7 @@ namespace Doorways
         // about her place's up, in Compose), BodyAt where that leaves her picture (its Translation); BodyMove: so this
         // frame. TwistNow: how far she has turned about her length in all. RingDue: the turned air thrown out in a ring.
         bool BodyMove = false, RingDue = false;
-        float BodyPitch = 0, BodyRoll = 0, BodyTwist = 0, TwistNow = 0;
+        float BodyPitch = 0, BodyRoll = 0, BodyTwist = 0, TwistNow = 0, AirOwed = 0;   // (AirOwed: the turned air's streaks owed)
         XMFLOAT3 BodyAt{};
         // (made with V's clips, MakeCast) her hips in her twist, stood up; each sword's handle in her fist on guard (how
         // far apart her swords stick); every 1/60 s of Cast_Flip her hips and her feet (in her own space, before her
@@ -1730,8 +1730,9 @@ namespace Doorways
         {
             if (!PoseFile.is_open() || pose.ModelSpaceMatrices.size() != Skeleton.Joints.size()) return;
             const auto& p = world.MainPlayer;
-            const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
-            PoseFile << Clock << '\t' << dt << '\t' << Current << '\t' << Phase << '\t' << Speed << '\t' << p.Position.x << '\t' << p.Position.y << '\t' << p.Position.z
+            const XMFLOAT3 root = Doorways::DoorwaysPlayerDrawnPosition(p);   // (where she is drawn, Player::DrawnOffset, as her joints are)
+            const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(root, p.Yaw, world.AnimatedPlayerVisual);
+            PoseFile << Clock << '\t' << dt << '\t' << Current << '\t' << Phase << '\t' << Speed << '\t' << root.x << '\t' << root.y << '\t' << root.z
                      << '\t' << p.Yaw << '\t' << p.IsGrounded << '\t' << p.VerticalVelocity << '\t' << (p.TraversalMode == DoorwaysPlayerTraversalMode::Flight)
                      << '\t' << planted << '\t' << SoleGap[0] << '\t' << SoleGap[1];
             for (const int j : PoseJoints)
@@ -3002,19 +3003,23 @@ namespace Doorways
         static XMVECTOR Load3(const XMFLOAT3& v) { return XMLoadFloat3(&v); }
         // v turned as her picture's Rotation.x turns it (forward about her right)
         static XMVECTOR Pitched(XMVECTOR v, float pitch) { return XMVector3TransformNormal(v, XMMatrixRotationX(pitch)); }
-        // a point of the world in her place's axes (x her right, y up, z the way she faces), and back (or a way, not a point)
+        // a point of the world in her place's axes (x her right, y up, z the way she faces), and back (or a way, not a point):
+        // her place as she is drawn (Player::DrawnOffset)
         static XMVECTOR Here(const WorldState& world, const XMFLOAT3& w)
         {
             const auto& p = world.MainPlayer;
-            const float c = std::cos(p.Yaw), sn = std::sin(p.Yaw), dx = w.x - p.Position.x, dz = w.z - p.Position.z;
-            return XMVectorSet(dx * c - dz * sn, w.y - p.Position.y, dx * sn + dz * c, 0);
+            const XMFLOAT3 root = Doorways::DoorwaysPlayerDrawnPosition(p);
+            const float c = std::cos(p.Yaw), sn = std::sin(p.Yaw), dx = w.x - root.x, dz = w.z - root.z;
+            return XMVectorSet(dx * c - dz * sn, w.y - root.y, dx * sn + dz * c, 0);
         }
         static XMFLOAT3 There(const WorldState& world, XMVECTOR v, bool point = true)
         {
             const auto& p = world.MainPlayer;
             const float c = std::cos(p.Yaw), sn = std::sin(p.Yaw), x = XMVectorGetX(v), y = XMVectorGetY(v), z = XMVectorGetZ(v);
             const XMFLOAT3 way{x * c + z * sn, y, -x * sn + z * c};
-            return point ? XMFLOAT3{p.Position.x + way.x, p.Position.y + way.y, p.Position.z + way.z} : way;
+            if (!point) return way;
+            const XMFLOAT3 root = Doorways::DoorwaysPlayerDrawnPosition(p);
+            return XMFLOAT3{root.x + way.x, root.y + way.y, root.z + way.z};
         }
         // V's way: how far along it, c of its time gone (she leaves and arrives at a third of her pace)
         static float Along(float c)
@@ -3063,7 +3068,7 @@ namespace Doorways
         {
             if (weight <= 0 || SwordJoint[0] < 0 || SwordJoint[1] < 0) return;
             const auto& p = world.MainPlayer;
-            const XMMATRIX toModel = XMMatrixInverse(nullptr, BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual));
+            const XMMATRIX toModel = XMMatrixInverse(nullptr, BuildDoorwaysCharacterWorldMatrix(Doorways::DoorwaysPlayerDrawnPosition(p), p.Yaw, world.AnimatedPlayerVisual));
             const auto place = [&](int j) { const auto& m = out.ModelSpaceMatrices[j]; return XMVectorSet(m._41, m._42, m._43, 0); };
             const auto turnOf = [&](int j)
             {
@@ -3195,7 +3200,11 @@ namespace Doorways
             {   // the air she turns: streaks on a circle round her length, going round as she does, one each side
                 const XMVECTOR length = Pitched(XMVectorSet(0, 1, 0, 0), pitch), side = XMVectorSet(1, 0, 0, 0), across = XMVector3Cross(length, side);
                 const XMVECTOR chest = middle + length * (.3f * tall);
-                const int count = (std::max)(1, static_cast<int>(dt / CastAirEvery));
+                // (so many a second at any frame rate, as at 30 and 60 frames a second: until 2026-12-01 a pair a frame at
+                // the least, eight times as many at 480 frames a second)
+                AirOwed = (std::min)(AirOwed + dt * CastAirRate, 8.f);
+                const int count = static_cast<int>(AirOwed);
+                AirOwed -= static_cast<float>(count);
                 for (int k = 0; k < count; ++k)
                     for (int arm = 0; arm < 2; ++arm)
                     {
@@ -3662,7 +3671,7 @@ namespace Doorways
             const auto& p = world.MainPlayer;
             // (where her picture is, all of it: turned, lifted, grown; until 2026-11-19 her place alone, and her swords in
             // the creature were drawn as far off as her picture was lifted)
-            const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
+            const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(Doorways::DoorwaysPlayerDrawnPosition(p), p.Yaw, world.AnimatedPlayerVisual);
             const XMMATRIX model = XMMatrixInverse(nullptr, place);
             XMVECTOR placeScale, placeTurn, placeAt;
             if (!XMMatrixDecompose(&placeScale, &placeTurn, &placeAt, place)) return;
@@ -3722,21 +3731,25 @@ namespace Doorways
             for (int k = 0; k < 4; ++k) if (LegJoint[k] < 0) return 0;
             if (FootJoint[0] < 0 || FootJoint[1] < 0 || out.ModelSpaceMatrices.size() != out.LocalJoints.size()) return 0;
             const auto& p = world.MainPlayer;
+            // (from where she is drawn, Player::DrawnOffset: between the engine's slices of 1/60 s, as her picture is; until
+            // 2026-12-01 her place, which at 120 frames a second and more moves only every other frame or less: on a stair
+            // her feet hung over the treads, hopped and slid, and her body rose and sank against them)
+            const XMFLOAT3 root = Doorways::DoorwaysPlayerDrawnPosition(p);
             const float scale = (std::max)(.01f, world.AnimatedPlayerVisual.Scale.y), c = std::cos(p.Yaw), sn = std::sin(p.Yaw);
             const auto at = [&](int j) { const auto& m = out.ModelSpaceMatrices[j]; return XMVectorSet(m._41, m._42, m._43, 0); };
-            const auto worldX = [&](XMVECTOR v) { return p.Position.x + (XMVectorGetX(v) * c + XMVectorGetZ(v) * sn) * scale; };
-            const auto worldZ = [&](XMVECTOR v) { return p.Position.z + (-XMVectorGetX(v) * sn + XMVectorGetZ(v) * c) * scale; };
+            const auto worldX = [&](XMVECTOR v) { return root.x + (XMVectorGetX(v) * c + XMVectorGetZ(v) * sn) * scale; };
+            const auto worldZ = [&](XMVECTOR v) { return root.z + (-XMVectorGetX(v) * sn + XMVectorGetZ(v) * c) * scale; };
             const auto surface = [&](XMVECTOR v, float nearTo = 0.f) -> float
             {   // the drawn ground under this point of her body, as metres over the place she stands (nearTo: about how high
                 // there, for a stair's treads)
                 const float x = worldX(v), z = worldZ(v);
-                float y = ground ? ground(x, z, p.Position.y + nearTo) : std::numeric_limits<float>::quiet_NaN();
+                float y = ground ? ground(x, z, root.y + nearTo) : std::numeric_limits<float>::quiet_NaN();
                 if (!std::isfinite(y) && world.RuntimeScene)
                 {
-                    const auto hit = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, p.Position.y - Down - .1f, p.Position.y + Up + .1f);
+                    const auto hit = QueryDoorwaysRuntimeSceneWalkableGroundInHeightRange(*world.RuntimeScene, x, z, root.y - Down - .1f, root.y + Up + .1f);
                     if (hit.Hit) y = hit.GroundY;
                 }
-                return std::isfinite(y) ? y - p.Position.y : std::numeric_limits<float>::quiet_NaN();
+                return std::isfinite(y) ? y - root.y : std::numeric_limits<float>::quiet_NaN();
             };
             const bool stairClip = Current == "Stairs_Up";
             // her picture leans as a whole about her feet (into a turn, gathering speed): what that lifts or lowers a foot
@@ -3769,7 +3782,7 @@ namespace Doorways
                 // the map's stair treads alone, as metres over the place she stands (NaN: none there)
                 const auto tread = [&](XMVECTOR v, float nearTo) -> float
                 {
-                    return ground ? ground(worldX(v), worldZ(v), p.Position.y + nearTo) - p.Position.y : std::numeric_limits<float>::quiet_NaN();
+                    return ground ? ground(worldX(v), worldZ(v), root.y + nearTo) - root.y : std::numeric_limits<float>::quiet_NaN();
                 };
                 for (int k = 0; k < 2; ++k)
                 {
@@ -3903,7 +3916,7 @@ namespace Doorways
                         // short or far of where it was forecast: a foot let down to the lower tread, its heel still over
                         // the upper one, was thrown up 11 cm onto the upper one in the frame it landed.
                         const float ballBack = (std::max)(.01f, half - .07f), nearer = (reachTo - ballBack) * .5f;
-                        const float meant = LandsAt[k] < 1e8f ? LandsAt[k] - p.Position.y : 1e9f, sway = held ? reachTo : .03f;
+                        const float meant = LandsAt[k] < 1e8f ? LandsAt[k] - root.y : 1e9f, sway = held ? reachTo : .03f;
                         const auto toward = [&](float upper, float lower) { return std::abs(meant - upper) < Riser ? sway : std::abs(meant - lower) < Riser ? -sway : 0.f; };
                         float fit = 0, lands = under;
                         for (int i = 0; i < count; ++i)
@@ -3930,7 +3943,7 @@ namespace Doorways
                             fit = past < back ? -(past + ballBack) : reachTo - past;
                             if (past < back) lands = backTop;
                         }
-                        LandsAt[k] = held && FootStood[k] > .15f ? 1e9f : p.Position.y + lands;
+                        LandsAt[k] = held && FootStood[k] > .15f ? 1e9f : root.y + lands;
                         const float ux = XMVectorGetX(fwd), uz = XMVectorGetZ(fwd), steer = held ? 1.f : told ? 1 - ramp(toGo, .1f, .5f) : low;
                         fitTo[k][0] = (ux * c + uz * sn) * fit; fitTo[k][1] = (-ux * sn + uz * c) * fit;
                         for (int i = 0; i < 2; ++i) slideTo[k][i] = std::clamp((FootSlide[k][i] + fitTo[k][i]) * steer, -.2f, .2f);
@@ -3969,7 +3982,7 @@ namespace Doorways
                             // let down evenly over the ground it has still to go to the next thing it must be down for: the
                             // far edge of the tread it is over, or the place it comes down on, whichever is first. (Kept as
                             // a height in the world: she goes down herself meanwhile.)
-                            const float wayAt = p.Position.y + (std::max)(over, under + (line - under) * going);
+                            const float wayAt = root.y + (std::max)(over, under + (line - under) * going);
                             if (!(std::abs(SwingAt[k] - wayAt) < 1.f) || wayAt >= SwingAt[k]) SwingAt[k] = wayAt;
                             else
                             {
@@ -3979,17 +3992,17 @@ namespace Doorways
                                 SwingAt[k] -= (std::min)(drop, (std::max)(1.5f * dt, drop * gone / (room + gone + 1e-4f)));
                             }
                             // (and Clear over all of it: the clip's toes pass a few centimetres over a floor, and so over an edge)
-                            swinging = SwingAt[k] - p.Position.y + Clear * going;
+                            swinging = SwingAt[k] - root.y + Clear * going;
                         }
-                        else SwingAt[k] = p.Position.y + over;
+                        else SwingAt[k] = root.y + over;
                         // Let go, it leaves the tread it stood on (that one, kept as a height in the world: not the one its
                         // middle is over, which for a foot that stood across an edge is another, and changes as it goes:
                         // 13 cm down and up again in the two frames after it was let go). A tenth of a second later it is
                         // in the air, and what it stands on is where it comes down: the tread forecast, and never lower
                         // than the tread under it now.
                         const float onto = (std::max)(lands, under);
-                        if (held) StoodAt[k] = p.Position.y + onto;
-                        const float from = std::abs(StoodAt[k] - p.Position.y - under) < 1.f ? StoodAt[k] - p.Position.y : under;
+                        if (held) StoodAt[k] = root.y + onto;
+                        const float from = std::abs(StoodAt[k] - root.y - under) < 1.f ? StoodAt[k] - root.y : under;
                         standing = held || FootFree[k] > .1f ? onto : from;
                     }
                     if (!onStair) { FootAir[k] = lifted[k]; SwingAt[k] = LandsAt[k] = StoodAt[k] = 1e9f; }
@@ -4024,7 +4037,7 @@ namespace Doorways
                     const auto edge = [](float v) { v = std::clamp(v / .06f, 0.f, 1.f); return v * v * (3 - 2 * v); };
                     const float standing = edge(x) * edge(length - x);
                     const XMVECTOR A = at(FootJoint[k]), T = ToeJoint[k] >= 0 ? at(ToeJoint[k]) : A, mid = (A + T) * .5f;
-                    const float ankleY = p.Position.y + XMVectorGetY(A) * scale;
+                    const float ankleY = root.y + XMVectorGetY(A) * scale;
                     const float top = .15f + NyxaraClips::StairsRise * std::round((ankleY - AnkleRest[k] - .15f) / NyxaraClips::StairsRise);
                     float cx, cz, ax, az;
                     if (!stair(worldX(mid), worldZ(mid), top, cx, cz, ax, az)) continue;
@@ -4034,7 +4047,7 @@ namespace Doorways
             bool moved = false;
             const float ease = (std::min)(1.f, dt * FootEase), slideEase = (std::min)(1.f, dt * SlideEase);
             // how much her body went up in the world since the frame before: she herself, and what she is let down by
-            const float bodyAt = p.Position.y + FeetDrop, bodyRose = std::abs(bodyAt - BodyWas) < .3f ? bodyAt - BodyWas : 0.f;
+            const float bodyAt = root.y + FeetDrop, bodyRose = std::abs(bodyAt - BodyWas) < .3f ? bodyAt - BodyWas : 0.f;
             BodyWas = bodyAt;
             for (int k = 0; k < 2; ++k)
             {
@@ -5218,10 +5231,10 @@ namespace Doorways
         const auto& p = world.MainPlayer;
         DoorwaysSkeletonPose now = pose;
         if (!EvaluateDoorwaysSkeletonPoseMatrices(b.Skeleton, now, nullptr)) return;
-        const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
+        const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(Doorways::DoorwaysPlayerDrawnPosition(p), p.Yaw, world.AnimatedPlayerVisual);
         XMFLOAT4X4 placed;
         XMStoreFloat4x4(&placed, place);
-        const NyxaraSoul::Body her = b.SoulTies(now, place, p.Position);
+        const NyxaraSoul::Body her = b.SoulTies(now, place, Doorways::DoorwaysPlayerDrawnPosition(p));
         if (b.Soul != 0)
         {
             if (b.SoulLeaving) { mSoul->Leave(now, placed, her); b.SoulGhostWay = 0; b.SoulGhostWas = p.Position; }
@@ -5369,17 +5382,22 @@ namespace Doorways
     }
     // The trial FLASH STEP's light (Character Lab), after Higgsfield's video: not balls of light but lines. Along her way in,
     // speed lines of blue light laid back along it at the height of her body, a white core in some, fading in a third of a
-    // second; where she set off, a flash.
-    void NyxaraKit::TrialDashLight(const XMFLOAT3& from, const XMFLOAT3& to)
+    // second; where she set off, a flash. A piece every 0.16 m of her way, every third with a core and every other with its
+    // wind, frost or fire, counted along the whole streak; where its last piece is is given back, the rest of her way kept
+    // for the next frame's (2026-12-01: until then a frame's way under 5 cm was dropped and a longer one given a piece at
+    // least, counted afresh: at 120 frames a second and more a piece as often as the engine moved her, none below 3 m/s)
+    XMFLOAT3 NyxaraKit::TrialDashLight(const XMFLOAT3& from, const XMFLOAT3& to)
     {
+        constexpr float Piece = .16f;
         const XMFLOAT3 d = Sub(to, from);
         const float len = Len(d);
-        if (len < .05f) return;
+        const int pieces = static_cast<int>(len / Piece);
+        if (pieces < 1) return from;
         const XMFLOAT3 way = Mul(d, 1 / len), back = Mul(way, -1), side = Norm(Cross(way, {0, 1, 0}));
-        const int pieces = (std::max)(1, static_cast<int>(len / .16f));
-        for (int i = 1; i <= pieces; ++i)
+        for (int j = 1; j <= pieces; ++j)
         {
-            const XMFLOAT3 q = Add(from, Mul(d, static_cast<float>(i) / pieces));
+            const XMFLOAT3 q = Add(from, Mul(way, Piece * static_cast<float>(j)));
+            const int i = ++mTrialPieces;
             for (int k = 0; k < 2; ++k)
             {
                 const XMFLOAT3 at = Add(Add(q, Mul(side, (Random() - .5f) * .5f)), {0, (Random() - .5f) * 1.3f, 0});
@@ -5391,6 +5409,7 @@ namespace Doorways
             if (mTrialTheme == 1 && i % 2 == 0) Shards(Add(q, {0, (Random() - .5f) * .8f, 0}), back, 1, 1.5f);   // (frost shed as she goes)
             if (mTrialTheme == 2 && i % 2 == 0) Flames({q.x, q.y - .9f, q.z}, 1, .25f, .5f + .4f * Random());       // (fire left in her wake)
         }
+        return Add(from, Mul(way, Piece * static_cast<float>(pieces)));
     }
     // ... and where its blade bites: a white flash in a blue one, rays of light shot out round it across her way, and hot
     // sparks thrown on; on a creature twice as much, and the moment held and the view shaken (Update)
@@ -7050,7 +7069,7 @@ namespace Doorways
                 {
                     b.SkillReach = 1;
                     b.StartAttack(world, "Skill_Slide"); b.SkillStrike = 1e9f;   // (its cuts: by her way, below)
-                    b.Pace = SlidePace; b.SlideWas = p.Position; b.SlideGone = b.SlideTold = 0; b.SlideCuts.clear(); b.SlideWake = false;
+                    b.Pace = SlidePace; b.SlideWas = p.Position; b.SlideDrawnWas = Doorways::DoorwaysPlayerDrawnPosition(p); b.SlideGone = b.SlideTold = 0; b.SlideCuts.clear(); b.SlideWake = false;
                     mSkillCooldown[0] = SkillCooldown[0] * mCooldownScale;
                     CaucasianEagle::Sound::Play("nyxara/dash", .85f);
                 }
@@ -7353,7 +7372,7 @@ namespace Doorways
                 if (was <= 0) mFlairDashing = false;
                 const bool dashing = (m.Lunge > .8f && t >= m.LungeFrom && was < m.LungeTo + .03f) ||
                                      (m.Back > .6f && t >= m.BackFrom && was < m.BackTo + .03f);
-                const XMFLOAT3 at{p.Position.x, p.Position.y + 1.f, p.Position.z};
+                const XMFLOAT3 drawnAt = Doorways::DoorwaysPlayerDrawnPosition(p), at{drawnAt.x, drawnAt.y + 1.f, drawnAt.z};   // (as she is drawn)
                 if (dashing)
                 {
                     const bool first = !mFlairDashing || Len(Sub(at, mFlairFrom)) > 4.f;
@@ -7362,7 +7381,7 @@ namespace Doorways
                     mFlairFrom = at;
                 }
                 mFlairDashing = dashing;
-                if (m.Spin != 0 && t >= m.SpinFrom && was < m.SpinTo) mFlair->Whirl({p.Position.x, p.Position.y + 1.05f, p.Position.z}, flairDt);
+                if (m.Spin != 0 && t >= m.SpinFrom && was < m.SpinTo) mFlair->Whirl({drawnAt.x, drawnAt.y + 1.05f, drawnAt.z}, flairDt);
             }
             if (lit)
             {   // (the Character Lab's trial, after Higgsfield's video: every move's light is lines, not balls) speed lines
@@ -7371,7 +7390,7 @@ namespace Doorways
                 if (was <= 0) mTrialDashing = false;
                 const bool dashing = (m.Lunge > .8f && t >= m.LungeFrom && was < m.LungeTo + .03f) ||
                                      (m.Back > .6f && t >= m.BackFrom && was < m.BackTo + .03f);
-                const XMFLOAT3 at{p.Position.x, p.Position.y + 1.f, p.Position.z};
+                const XMFLOAT3 drawnAt = Doorways::DoorwaysPlayerDrawnPosition(p), at{drawnAt.x, drawnAt.y + 1.f, drawnAt.z};   // (as she is drawn)
                 if (dashing)
                 {
                     if (!mTrialDashing || Len(Sub(at, mTrialFrom)) > 4.f)
@@ -7380,15 +7399,19 @@ namespace Doorways
                         Fx flash; flash.Kind = FxKind::Spark; flash.Pos = at; flash.Color = Alpha(ThemeMain(), .7f); flash.Life = .12f; flash.Size = 1.1f;
                         mFx.push_back(flash);
                     }
-                    TrialDashLight(mTrialFrom, at);
-                    mTrialFrom = at;
+                    mTrialFrom = TrialDashLight(mTrialFrom, at);   // (what is left of her way short of a piece, kept for the next frame's)
                 }
                 mTrialDashing = dashing;
-                if (m.Spin != 0 && t >= m.SpinFrom && was < m.SpinTo) TrialWhirlLight({p.Position.x, p.Position.y + 1.05f, p.Position.z}, p.Yaw, m.Spin > 0);
-                if (mTrialTheme == 0 && mTrialLevel > 0 && Random() < .25f * mTrialLevel)
+                if (m.Spin != 0 && t >= m.SpinFrom && was < m.SpinTo)
+                {   // (as many a second as one a frame at 30 frames a second: until 2026-12-01 one every frame, sixteen times as many at 480)
+                    mTrialWhirlOwed = (std::min)(mTrialWhirlOwed + 30.f * dt, 2.f);
+                    for (; mTrialWhirlOwed >= 1; mTrialWhirlOwed -= 1) TrialWhirlLight({drawnAt.x, drawnAt.y + 1.05f, drawnAt.z}, p.Yaw, m.Spin > 0);
+                }
+                // (as likely a second as a frame's at 30 frames a second: until 2026-12-01 each frame's, sixteen times as many at 480)
+                if (mTrialTheme == 0 && mTrialLevel > 0 && Random() < (std::min)(1.f, .25f * mTrialLevel) * (std::min)(1.f, 30.f * dt))
                 {   // (her wind, as her gear grows: lines of it going round her all through the move)
                     const float a = XM_2PI * Random(), r = .9f + .5f * Random();
-                    Gusts({p.Position.x + std::sin(a) * r, p.Position.y + .3f + 1.4f * Random(), p.Position.z + std::cos(a) * r},
+                    Gusts({drawnAt.x + std::sin(a) * r, drawnAt.y + .3f + 1.4f * Random(), drawnAt.z + std::cos(a) * r},
                           {std::cos(a), .15f, -std::sin(a)}, 1, 5.f + 1.5f * mTrialLevel, .05f);
                 }
             }
@@ -7514,12 +7537,17 @@ namespace Doorways
                 float ax = b.SlideWas.x, az = b.SlideWas.z, gx = p.Position.x - ax, gz = p.Position.z - az, went = std::hypot(gx, gz);
                 if (went >= SlidePut) { ax = p.Position.x; az = p.Position.z; gx = gz = went = 0; }   // (she was put here)
                 const float hx = went > 1e-4f ? gx / went : std::sin(p.Yaw), hz = went > 1e-4f ? gz / went : std::cos(p.Yaw);
-                if (flair && went > 1e-3f)
-                {   // (her wake: this frame's piece of her way, at her middle, laid low as she is)
+                const XMFLOAT3 slideAt = Doorways::DoorwaysPlayerDrawnPosition(p);
+                if (went >= SlidePut) b.SlideDrawnWas = slideAt;   // (she was put here: her wake goes on from here)
+                if (flair && std::hypot(slideAt.x - b.SlideDrawnWas.x, slideAt.z - b.SlideDrawnWas.z) > 1e-3f)
+                {   // (her wake: this frame's piece of her way as she is drawn (Player::DrawnOffset: until 2026-12-01 as the
+                    // engine's slices moved her, a slice's way every other frame at 120 frames a second), at her middle, laid
+                    // low as she is)
                     constexpr float Low = .6f;
-                    mFlair->Dash({ax, b.SlideWas.y + Low, az}, {p.Position.x, p.Position.y + Low, p.Position.z}, !b.SlideWake);
+                    mFlair->Dash({b.SlideDrawnWas.x, b.SlideDrawnWas.y + Low, b.SlideDrawnWas.z}, {slideAt.x, slideAt.y + Low, slideAt.z}, !b.SlideWake);
                     b.SlideWake = true;
                 }
+                b.SlideDrawnWas = slideAt;
                 b.SlideWas = p.Position;
                 int struck = 0;
                 for (int i = 0; i < static_cast<int>(mWraiths.size()); ++i)
@@ -7656,8 +7684,17 @@ namespace Doorways
         {   // On foot she leans into a turn and into gathering speed, and back as she loses it (2026-11-19): she turned
             // and started as a post does. Her whole picture is tipped about her feet (PlantFeet keeps them on the ground).
             const float turned = dt > 1e-4f && b.LeanKnown ? std::remainder(p.Yaw - b.LeanYaw, XM_2PI) / dt : 0.f;
-            const float gained = dt > 1e-4f && b.LeanKnown ? (b.Speed - b.LeanSpeed) / dt : 0.f;
-            b.LeanYaw = p.Yaw; b.LeanSpeed = b.Speed; b.LeanKnown = true;
+            // (her speed is the engine's and changes only as its slices of 1/60 s move her: how fast it changes is taken
+            // over the time since it last could, and held between; until 2026-12-01 over a frame's time, 0 or a slice's
+            // change at 120 frames a second and more, clamped: she leaned the less the higher the frame rate)
+            b.LeanSince += dt;
+            if (b.Slices > 0 || b.Speed != b.LeanSpeed || !b.LeanKnown)
+            {
+                b.GainHeld = b.LeanKnown && b.LeanSince > 1e-4f ? (b.Speed - b.LeanSpeed) / b.LeanSince : 0.f;
+                b.LeanSpeed = b.Speed; b.LeanSince = 0;
+            }
+            const float gained = b.GainHeld;
+            b.LeanYaw = p.Yaw; b.LeanKnown = true;
             const float soon = (std::min)(1.f, dt * 9);
             b.TurnRate += (std::clamp(turned, -4.f, 4.f) - b.TurnRate) * soon;
             b.Gain += (std::clamp(gained, -30.f, 30.f) - b.Gain) * soon;
@@ -8106,7 +8143,7 @@ namespace Doorways
             b.WingLineKnown = false;
             if (composed && b.WingClose > .02f && pose.ModelSpaceMatrices.size() == pose.LocalJoints.size() && b.WingJoint[0][2] >= 0 && b.WingJoint[1][2] >= 0)
             {   // where her wings are in the world, for the shield's lights (Draw); and its sparks
-                const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
+                const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(Doorways::DoorwaysPlayerDrawnPosition(p), p.Yaw, world.AnimatedPlayerVisual);
                 const auto joint = [&](int j) { const auto& m = pose.ModelSpaceMatrices[j]; return XMVectorSet(m._41, m._42, m._43, 1); };
                 for (int side = 0; side < 2; ++side)
                 {
@@ -8131,7 +8168,7 @@ namespace Doorways
             if (composed && b.Attack == "Skill_Storm" && b.AttackTime >= StormThrowFrom && b.AttackTime < StormThrowTo && b.Hips >= 0)
             {   // the storm: feather daggers thrown from her wings as they go round, each wing in turn; each straight out
                 // (turned a little on round, the way she turns) and down to the ground, near ones steep and far ones flat
-                const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
+                const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(Doorways::DoorwaysPlayerDrawnPosition(p), p.Yaw, world.AnimatedPlayerVisual);
                 const auto there = [&](XMVECTOR v) { XMFLOAT3 o; XMStoreFloat3(&o, XMVector3TransformCoord(v, place)); return o; };
                 const auto joint = [&](int j) { const auto& m = pose.ModelSpaceMatrices[j]; return XMVectorSet(m._41, m._42, m._43, 1); };
                 const XMFLOAT3 hips = there(joint(b.Hips));
@@ -8167,7 +8204,7 @@ namespace Doorways
                     while (!trail.empty() && trail.front().Age > StyleTrailSeconds) trail.erase(trail.begin());
                 }
                 // (her flair: its own trails, and of her own cuts and her finishing kills too, not only a style's moves)
-                if (mFlair) mFlair->AgeTrails(poseDt, p.Position);
+                if (mFlair) mFlair->AgeTrails(poseDt, Doorways::DoorwaysPlayerDrawnPosition(p));   // (her place as drawn, as her blades' points are)
                 const bool finishing = flair && b.Finish != 0;
                 const bool sliding = flair && b.Attack == "Skill_Slide" && b.AttackTime <= SlideTo;   // (her slide: her blades' trails too)
                 const bool bladesOut = b.InMove() || finishing || sliding || (flair && !b.Attack.empty() && !b.Skill());
@@ -8176,7 +8213,7 @@ namespace Doorways
                     DoorwaysSkeletonPose posed = pose;
                     if (EvaluateDoorwaysSkeletonPoseMatrices(b.Skeleton, posed, nullptr))
                     {
-                        const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(p.Position, p.Yaw, world.AnimatedPlayerVisual);
+                        const XMMATRIX place = BuildDoorwaysCharacterWorldMatrix(Doorways::DoorwaysPlayerDrawnPosition(p), p.Yaw, world.AnimatedPlayerVisual);
                         for (int k2 = 0; k2 < 2; ++k2)
                         {
                             const XMMATRIX sword = XMLoadFloat4x4(&posed.ModelSpaceMatrices[static_cast<size_t>(b.SwordJoint[k2])]) * place;
@@ -8228,7 +8265,7 @@ namespace Doorways
                 const float side = (Random() - .5f) * 1.6f;
                 Fx f; f.Kind = Random() < .3f ? FxKind::Feather : FxKind::Spark;
                 f.Color = Random() < .5f ? MoonWhite : SoulGreen;
-                f.Pos = Add(Add(p.Position, back), {std::cos(p.Yaw) * side, .9f + b.LiftNow + Random() * .5f, -std::sin(p.Yaw) * side});
+                f.Pos = Add(Add(Doorways::DoorwaysPlayerDrawnPosition(p), back), {std::cos(p.Yaw) * side, .9f + b.LiftNow + Random() * .5f, -std::sin(p.Yaw) * side});   // (from her as drawn)
                 f.Vel = {(Random() - .5f) * .8f, f.Kind == FxKind::Feather ? 1.5f : .4f, (Random() - .5f) * .8f};
                 f.Target = -2; f.Life = .45f + .3f * Random(); f.Size = f.Kind == FxKind::Feather ? .32f : .16f;
                 mFx.push_back(f);
@@ -8520,7 +8557,11 @@ namespace Doorways
                 }
             }
         }
-        if (mHorses) mHorses->Draw(renderer, viewProjection);   // (her horses: skinned, as the creatures are)
+        if (mHorses)
+        {   // (her horses: skinned, as the creatures are; the one she rides as far along as she is drawn: Player::DrawnOffset)
+            const XMFLOAT3 drawn = Doorways::DoorwaysPlayerDrawnPosition(world.MainPlayer);
+            mHorses->Draw(renderer, viewProjection, Sub(drawn, world.MainPlayer.Position));
+        }
         renderer.BindDoorwaysSkinningDisabled();
         const XMFLOAT3 eye = world.MainCamera.Position;
         const auto material = [&](XMFLOAT4 color, ID3D11ShaderResourceView* texture, float emission, bool blend)

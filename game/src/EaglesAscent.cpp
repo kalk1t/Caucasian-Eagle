@@ -1019,6 +1019,11 @@ namespace CaucasianEagle
             }
             else if (p.Position.y < cave.Floor - .3f) { p.Position.y = cave.Floor; p.VerticalVelocity = std::max(p.VerticalVelocity, 0.f); }
             mSlideStill = 0; mSlidAgo = 1;
+            // (her way as she last moved, for the brink's rule: the engine moves her in slices of 1/60 s, and at 120 frames a
+            // second and more most frames do not move her, 2026-12-01)
+            if (const float gx = p.Position.x - mFlown.x, gz = p.Position.z - mFlown.z, d = std::hypot(gx, gz); mHasFlown && d > .01f && d < mPut)
+            { mLastWayX = gx / d; mLastWayZ = gz / d; mLastWayAgo = 0; }
+            else mLastWayAgo += dt;
             mFlown = p.Position; mHasFlown = true;
             if (p.IsGrounded) { mStood = p.Position; mHasStood = true; }
             return;
@@ -1087,8 +1092,10 @@ namespace CaucasianEagle
         if (RockRules && !flying && mHasFlown && mHasStood && !p.IsGrounded && !mJumped && mAir < .5f && p.VerticalVelocity <= .5f && scene)
         {
             const Step step = stepTaken();
-            float wayX = step.Go.x, wayZ = step.Go.z;   // (her way this frame; standing, her facing)
-            if (const float d = std::hypot(wayX, wayZ); d > .01f) { wayX /= d; wayZ /= d; } else { wayX = std::sin(p.Yaw); wayZ = std::cos(p.Yaw); }
+            float wayX = step.Go.x, wayZ = step.Go.z;   // (her way this frame; not moved this frame, her way as she last moved within 0.05 s; standing, her facing)
+            if (const float d = std::hypot(wayX, wayZ); d > .01f) { wayX /= d; wayZ /= d; }
+            else if (mLastWayAgo < .05f) { wayX = mLastWayX; wayZ = mLastWayZ; }   // (2026-12-01: at 120 frames a second and more most frames do not move her)
+            else { wayX = std::sin(p.Yaw); wayZ = std::cos(p.Yaw); }
             const auto into = [&](float x, float z, float y)
             {   // air under her there: the drawn top under her feet where it is known (the 6 m grid's lowest corner can lie
                 // 7 m under her in a cell that is all rock face over her: at 380 m she fell into the mountain so)
@@ -1186,7 +1193,11 @@ namespace CaucasianEagle
                 if (g > .01f)
                 {
                     const float slide = std::min(16.f, 5.f + 4.f * g);   // m/s down the face
-                    p.Position.x -= gx / g * slide * dt; p.Position.z -= gz / g * slide * dt;
+                    // (for the time since she last slid: she is found in the rock as the engine's slices of 1/60 s take her
+                    // into it, at 120 frames a second and more not every frame; until 2026-12-01 for a frame's time, and she
+                    // slid the slower the higher the frame rate, half as fast at 120, an eighth at 480, and came to rest on it)
+                    const float span = std::min(mSlidAgo + dt, std::max(dt, 1.f / 30.f));
+                    p.Position.x -= gx / g * slide * span; p.Position.z -= gz / g * slide * span;
                 }
                 p.Position.y = std::max(p.Position.y, FlightLand(p.Position.x, p.Position.z) + .02f);
                 p.VerticalVelocity = std::max(p.VerticalVelocity, -14.f);   // the rock checks her fall
@@ -1209,6 +1220,11 @@ namespace CaucasianEagle
             }
         }
         else { mSlideStill = 0; mSlidAgo = 1; }
+        // (her way as she last moved, for the brink's rule: the engine moves her in slices of 1/60 s, and at 120 frames a
+        // second and more most frames do not move her, 2026-12-01)
+        if (const float gx = p.Position.x - mFlown.x, gz = p.Position.z - mFlown.z, d = std::hypot(gx, gz); mHasFlown && d > .01f && d < mPut)
+        { mLastWayX = gx / d; mLastWayZ = gz / d; mLastWayAgo = 0; }
+        else mLastWayAgo += dt;
         mFlown = p.Position; mHasFlown = true;
         if (p.IsGrounded && !Sliding) { mStood = p.Position; mHasStood = true; }
     }

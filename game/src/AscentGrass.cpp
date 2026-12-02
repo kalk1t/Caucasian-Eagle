@@ -9,6 +9,7 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -220,7 +221,7 @@ namespace CaucasianEagle
     {
         TuftsDrawn = 0; CellsDrawn = 0;
         if (!mReady || !mTexture) return;
-        ++mFrame;
+        mNow = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         Material m{};
         m.DiffuseMap = mTexture.Get(); m.TexTransform = {1, 1, 0, 0}; m.MetallicFactor = 0; m.RoughnessFactor = .95f;
         m.SpecularColor = {0, 0, 0, 0}; m.EmissiveStrength = .03f; m.DoubleSided = true; m.ReceiveFog = true;
@@ -249,7 +250,7 @@ namespace CaucasianEagle
                         Build(renderer, cx, cz, false, found->second);
                     }
                     Square& square = found->second;
-                    square.Used = mFrame;
+                    square.Used = mNow;
                     const bool close = d < NearDistance + Cell * .7f;
                     if (close && !square.HasThick && built < BuildsPerFrame) { ++built; Build(renderer, cx, cz, true, square); }
                     if (!close && square.HasThick && d > NearDistance + Cell * 2.5f) { square.Thick = {}; square.HasThick = false; square.ThickTufts = 0; }   // (left behind)
@@ -257,7 +258,7 @@ namespace CaucasianEagle
                     if (square.LightTufts > 0) { renderer.DrawDoorwaysGpuMesh(square.Light, XMMatrixIdentity(), viewProjection, m); TuftsDrawn += square.LightTufts; ++CellsDrawn; }
                     if (close && square.ThickTufts > 0) { renderer.DrawDoorwaysGpuMesh(square.Thick, XMMatrixIdentity(), viewProjection, m); TuftsDrawn += square.ThickTufts; }
                 }
-        if (mSquares.size() > 260)     // squares she left behind are let go
-            std::erase_if(mSquares, [&](const auto& entry) { return mFrame - entry.second.Used > 120; });
+        if (mSquares.size() > 260)     // squares she left behind are let go: unseen 2 s (until 2026-12-01 120 frames, 0.25 s at 480 frames a second)
+            std::erase_if(mSquares, [&](const auto& entry) { return mNow - entry.second.Used > 2.0; });
     }
 }

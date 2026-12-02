@@ -1294,7 +1294,10 @@ namespace Doorways
             const float up = .24f - .08f * lean + .02f * draw + .05f * mPull - .04f * run - .03f * reach + .08f * h.Rear;
             sd.Rein[s] = Add(Add(Add(at, Mul(sd.Forward, on)), Mul(sd.Up, up)), Mul(sd.Right, (.1f + .04f * draw) * out));
         }
-        const float high = at.y;   // (her hips' rise and fall, m/s: her wings spring with it)
+        // (her hips' rise and fall, m/s: her wings spring with it. As the horse is drawn, with her (Player::DrawnOffset):
+        // until 2026-12-01 as the engine's slices of 1/60 s moved it, a slice's rise every other frame at 120 frames a
+        // second, and on a slope her wings shivered)
+        const float high = at.y + Doorways::DoorwaysPlayerDrawnPosition(world.MainPlayer).y - world.MainPlayer.Position.y;
         mWingBounce = mSeatKnown && dt > 1e-4f ? std::clamp((high - mSeatWas) / dt, -6.f, 6.f) : 0.f;
         mSeatWas = high; mSeatKnown = true;
     }
@@ -1633,18 +1636,23 @@ namespace Doorways
         }
     }
 
-    void NyxaraHorses::Draw(Renderer& renderer, const XMMATRIX& viewProjection)
+    void NyxaraHorses::Draw(Renderer& renderer, const XMMATRIX& viewProjection, const XMFLOAT3& rider)
     {
         if (!mLoaded) return;
+        // (the horse she is on drawn as far from its place as she is from hers: she is drawn between the engine's 60 Hz
+        // slices, Player::DrawnOffset, and it is where she is)
+        const bool carrying = mRidden >= 0 && mRide != Ride::None;
+        const XMMATRIX shift = XMMatrixTranslation(rider.x, rider.y, rider.z);
         for (const Horse& h : mHorses)
         {
             if (!h.Texture) continue;
+            const bool ridden = carrying && &h == &mHorses[static_cast<size_t>(mRidden)];
             Material m{};
             m.Diffuse = {1, 1, 1, 1}; m.DiffuseMap = h.Texture.Get(); m.NormalMap = h.Normal.Get();
             m.TexTransform = {1, 1, 0, 0}; m.MetallicFactor = 0; m.RoughnessFactor = .82f;
             m.SpecularColor = {0, 0, 0, 0}; m.EmissiveStrength = Kinds[h.Kind].Glow;
             m.DoubleSided = true;
-            renderer.DrawDoorwaysGpuMeshSkinned(h.Mesh, XMLoadFloat4x4(&h.World), viewProjection, h.Palette, m);
+            renderer.DrawDoorwaysGpuMeshSkinned(h.Mesh, ridden ? XMLoadFloat4x4(&h.World) * shift : XMLoadFloat4x4(&h.World), viewProjection, h.Palette, m);
         }
         renderer.BindDoorwaysSkinningDisabled();
         // the reins, while she is on it (getting on, riding, getting down)
@@ -1666,7 +1674,7 @@ namespace Doorways
                     DoorwaysDMeshSubmesh piece{};
                     piece.StartIndex = 0;
                     piece.IndexCount = static_cast<decltype(piece.IndexCount)>(mReinIndices.size());
-                    renderer.DrawDoorwaysGpuSubmesh(mReinMesh, piece, XMMatrixIdentity(), viewProjection, m, false, true);
+                    renderer.DrawDoorwaysGpuSubmesh(mReinMesh, piece, shift, viewProjection, m, false, true);
                     renderer.BindDoorwaysSkinningDisabled();
                 }
             }

@@ -260,7 +260,7 @@ namespace CaucasianEagle
     {
         // every tree of the group as its picture on two upright quads through its trunk, in world space, one mesh (a tree
         // merged is under ~25 px: two quads are enough, and hold a third less than three)
-        group.FarBuilt = true; group.FarTrees = 0; group.LastDrawn = mFrame;
+        group.FarBuilt = true; group.FarTrees = 0; group.LastDrawn = mNow;
         Doorways::DoorwaysLoadedDMesh mesh;
         mesh.Vertices.reserve(group.Trees.size() * 8); mesh.Indices.reserve(group.Trees.size() * 12);
         for (const unsigned i : group.Trees)
@@ -402,10 +402,11 @@ namespace CaucasianEagle
     void AscentTrees::Draw(Renderer& renderer, const XMFLOAT3& eye, const XMMATRIX& viewProjection)
     {
         for (int& d : Drawn) d = 0;
-        Draws = 0; FarGroups = 0; Built = 0; ++mFrame;
+        Draws = 0; FarGroups = 0; Built = 0;
         if (!On()) return;
         using Clock = std::chrono::steady_clock;
         const auto t0 = Clock::now();
+        mNow = std::chrono::duration<double>(t0.time_since_epoch()).count();
         Gather(eye, viewProjection, false);
         const auto t1 = Clock::now();
         Material bark{}, leaves{}, farPic{};
@@ -477,17 +478,21 @@ namespace CaucasianEagle
             if (group.FarTrees <= 0 || !mImpostors) continue;
             if (!masked) { renderer.BeginDoorwaysMaskedPass(); masked = true; }
             renderer.DrawDoorwaysGpuMesh(group.FarMesh, XMMatrixIdentity(), viewProjection, farPic);
-            group.LastDrawn = mFrame;
+            group.LastDrawn = mNow;
             Drawn[4] += group.FarTrees; ++FarGroups; ++Draws;
         }
-        // a merged mesh not drawn for a while is let go (a block or a square left far behind, or now near)
-        if (mFrame % 120 == 0)
+        // a merged mesh not drawn for a while is let go (a block or a square left far behind, or now near), looked for every
+        // 2 s (until 2026-12-01 by frames: 120 of them, and KeepFrames)
+        if (mNow - mSwept >= 2.0)
+        {
+            mSwept = mNow;
             for (Group& group : mGroups)
-                if (group.FarBuilt && mFrame - group.LastDrawn > KeepFrames)
+                if (group.FarBuilt && mNow - group.LastDrawn > KeepSeconds)
                 {
                     Merged -= group.FarTrees;
                     group.FarMesh = Doorways::DoorwaysGpuMesh{}; group.FarTrees = 0; group.FarBuilt = false;
                 }
+        }
         renderer.ResetDefaultWorldRenderState();
         const auto t3 = Clock::now();
         GatherMs = std::chrono::duration<double, std::milli>(t1 - t0).count(); NearMs = std::chrono::duration<double, std::milli>(t2 - t1).count();

@@ -289,6 +289,7 @@ namespace CaucasianEagle
         // (at a tower: the camera's distance as the glide brings it in, -1 not; what was wanted of it and what the glide set
         // it to for the engine's camera, put back first thing next frame, Update; the view's yaw and pitch at the last frame)
         float mTowerGlide = -1, mTowerGlideWas = -1, mTowerGlideSet = -1, mTowerGlideYaw = 0, mTowerGlidePitch = 0; bool mTowerGlideYawSet = false;
+        float mViewYawPlaced = 0;   // (the view's yaw the engine placed the camera by this frame: Update's start; TowerStairs)
         // (the tower it glides at, where she stood at the last frame, whether TowerStairs ran: if not, anew)
         int mTowerGlideAt = -1; float mTowerGlideX = 0, mTowerGlideZ = 0; bool mTowerGlideRan = false;
         // CAUCASIAN_EAGLE_DEMO=18: the towers' test (TowerTest). Each tower (CAUCASIAN_EAGLE_TOWERS: "all", or their numbers):
@@ -304,6 +305,7 @@ namespace CaucasianEagle
         float mTowerCutLeast = 0, mTowerCutMost = 0;   // (how far under its top her feet were where the camera cut the stair)
         int mTowerUnderTurn = 0; float mTowerLiftLeast = 0, mTowerLiftMost = 0, mTowerLiftSum = 0, mTowerBackLeast = 0, mTowerBackMost = 0;   // (a turn over her)
         std::vector<std::string> mTowerTrace; size_t mTowerTraceAt = 0; bool mTowerWasUp = true;   // (the tower test: her last frames in a shaft)
+        DirectX::XMFLOAT3 mTowerShown{}; float mTowerShownYaw = 0, mTowerShownPitch = 0;   // (the tower test's record: the camera as the last frame was drawn)
         std::vector<std::string> mTowerFrames; bool mTowerFramesOn = false; int mTowerFilm = 0, mTowerFrameNo = 0; long long mTowerTick = 0;   // (the tower test: every frame in a tower, CAUCASIAN_EAGLE_TOWER_FRAMES; a picture every so many, CAUCASIAN_EAGLE_TOWER_FILM)
         int mTowerWay = 0, mTowerKey = 0; float mTowerOff = 0;   // (her way on a stair, 1 up it, -1 down it, as she set off, and the key she set off with; how long she has been off it)
         bool mGrowthOpen = false; float mGrowthFade = 0, mGrowthFlash = 0; int mGrowthRow = 0, mGrowthFlashRow = -1, mFormShown = 0;

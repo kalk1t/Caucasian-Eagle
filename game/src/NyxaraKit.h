@@ -498,7 +498,7 @@ namespace Doorways
         void Burst(const DirectX::XMFLOAT3& at, DirectX::XMFLOAT4 color, int count, float speed, float size);
         void Ray(const DirectX::XMFLOAT3& at, const DirectX::XMFLOAT3& way, float length, float width, DirectX::XMFLOAT4 color, float life, bool outward);
         void Embers(const DirectX::XMFLOAT3& at, const DirectX::XMFLOAT3& forward, int count, DirectX::XMFLOAT4 color, float speed);
-        void TrialDashLight(const DirectX::XMFLOAT3& from, const DirectX::XMFLOAT3& to);   // the trial FLASH STEP's light, along her way
+        DirectX::XMFLOAT3 TrialDashLight(const DirectX::XMFLOAT3& from, const DirectX::XMFLOAT3& to);   // the trial FLASH STEP's light, along her way (gives back where its last piece is)
         void TrialBiteLight(const DirectX::XMFLOAT3& at, const DirectX::XMFLOAT3& forward, bool struck);   // and where its blade bites
         void TrialGroundLight(const DirectX::XMFLOAT3& at, float ring, bool struck);   // (every move's, in the trial) the ground struck
         void TrialWhirlLight(const DirectX::XMFLOAT3& middle, float yaw, bool right);   // a turn with her blades out
@@ -553,6 +553,8 @@ namespace Doorways
         void UpdateSoul(WorldState& world, const DoorwaysSkeletonPose& pose, float dt);   // its body, her ties to it, her afterimages
         bool mTrialDashing = false;         // (a move carrying her, last frame)
         DirectX::XMFLOAT3 mTrialFrom{};     // the trial FLASH STEP's streak: where its last piece was left
+        int mTrialPieces = 0;               // ... its pieces so far (every third with a core)
+        float mTrialWhirlOwed = 0;          // the trial's turn lights owed (so many a second)
         bool mGuarding = false, mEWas = false;   // her wing shield is up (E pressed: ShieldSeconds); E was down last frame
         std::array<float, 3> mSkillCooldown{};
         float mNoticeTimer = 0;
