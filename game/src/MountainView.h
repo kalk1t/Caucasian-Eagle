@@ -158,9 +158,56 @@ namespace CaucasianEagle
             for (const auto& t : trail) { x0 = (std::min)(x0, t.x); x1 = (std::max)(x1, t.x); z0 = (std::min)(z0, t.z); z1 = (std::max)(z1, t.z); y0 = (std::min)(y0, t.y); }
             Show(session, camera, {(x0 + x1) * .5f, y0, (z0 + z1) * .5f}, (std::max)(x1 - x0, z1 - z0) * .5f * 1.25f, summit);
         }
+        // The point of the land under a point of the screen (the Eagle's Ascent: a double click puts her pin there): the
+        // ray from the camera through (x, y) of a screen w by h, followed to where it goes under the land ('land' the
+        // ground's height under a place, far below where there is none; the sea is at 0). False: the sky, or no land
+        // within the camera's sight. Called after Explore, with the camera as it has just set it.
+        template <class Land>
+        bool Pick(const Camera& camera, float x, float y, float w, float h, const Land& land, DirectX::XMFLOAT3& out) const
+        {
+            if (x < 0 || y < 0 || x >= w || y >= h || w < 2 || h < 2) return false;
+            // the camera's own frame (Camera::BuildViewProjectionMatrix: it looks along its yaw and pitch, the world's up above)
+            const float pitch = camera.Pitch + camera.ViewPitchOffset, cp = std::cos(pitch), sp = std::sin(pitch), sy = std::sin(camera.Yaw), cy = std::cos(camera.Yaw);
+            const float fx = cp * sy, fy = sp, fz = cp * cy;          // forward
+            const float rx = cy, rz = -sy;                             // right (level)
+            const float ux = -sp * sy, uy = cp, uz = -sp * cy;         // up
+            const float tanY = std::tan(camera.FieldOfViewY * .5f), tanX = tanY * w / h;
+            const float nx = (x / w * 2 - 1) * tanX, ny = (1 - y / h * 2) * tanY;
+            float dx = fx + rx * nx + ux * ny, dy = fy + uy * ny, dz = fz + rz * nx + uz * ny;
+            const float length = std::sqrt(dx * dx + dy * dy + dz * dz);
+            dx /= length; dy /= length; dz /= length;
+            const auto above = [&](float t)
+            {   // how far the ray is over the land (the sea) there
+                const float px = camera.Position.x + dx * t, pz = camera.Position.z + dz * t;
+                return camera.Position.y + dy * t - (std::max)(0.f, static_cast<float>(land(px, pz)));
+            };
+            const float most = (std::max)(camera.FarZ, 1000.f);
+            float before = 0;
+            for (float t = 1; t < most; t += (std::max)(1.f, t * .002f))
+            {
+                if (above(t) > 0) { before = t; continue; }
+                float lo = before, hi = t;      // over the land at lo, under it at hi
+                for (int i = 0; i < 24; ++i) { const float mid = (lo + hi) * .5f; if (above(mid) > 0) lo = mid; else hi = mid; }
+                const float px = camera.Position.x + dx * hi, pz = camera.Position.z + dz * hi;
+                out = {px, (std::max)(0.f, static_cast<float>(land(px, pz))), pz};
+                return true;
+            }
+            return false;
+        }
+        // Where a point of the world is on a screen w by h; false: behind the camera or off the screen.
+        static bool OnScreen(const Camera& camera, const DirectX::XMFLOAT3& p, float w, float h, float& x, float& y)
+        {
+            using namespace DirectX;
+            XMFLOAT4 at; XMStoreFloat4(&at, XMVector4Transform(XMVectorSet(p.x, p.y, p.z, 1), camera.BuildViewProjectionMatrix(w / h)));
+            if (at.w <= 0 || std::abs(at.x / at.w) > 1 || std::abs(at.y / at.w) > 1) return false;
+            x = (at.x / at.w + 1) * w * .5f; y = (1 - at.y / at.w) * h * .5f;
+            return true;
+        }
+
         // The words over it, and where she is.
         // A place marked on the mountain (the Eagle's Ascent: its Eagle Nests, bosses and creatures); no label: a dot.
-        struct Mark { DirectX::XMFLOAT3 P{}; std::wstring Label; Color Tint; float Size = 6; };
+        // Pin: her pin (a gold diamond that breathes, a line of dashes from her to it).
+        struct Mark { DirectX::XMFLOAT3 P{}; std::wstring Label; Color Tint; float Size = 6; bool Pin = false; };
         void DrawHud(Ui& ui, const Camera& camera, const DirectX::XMFLOAT3& her, float summit, const std::vector<Mark>& marks = {}) const
         {
             using namespace DirectX;
@@ -168,13 +215,40 @@ namespace CaucasianEagle
             const float labelSize = 11 * s / Doorways::DoorwaysUiFontHeight;
             ui.Rect(0, 0, ui.W, 64 * s, {.015f, .025f, .04f, .7f});
             ui.Centered(L"THE MOUNTAIN", ui.W * .5f, 8 * s, big, Palette::Gold);
-            ui.Centered(Explored ? L"Drag: go over it   |   Right drag: turn   |   Wheel: closer, further   |   WASD: move, Q E: turn   |   Space: to her   |   M: close"
-                                 : L"Mouse: turn the mountain   |   Wheel: closer, further   |   M: close",
-                        ui.W * .5f, 38 * s, body, Palette::Ink);
+            {   // (in a narrow window the keys' line is made smaller to fit)
+                const std::wstring keys = Explored ? L"Drag: go over it   |   Double click: her pin   |   Right drag: turn   |   Wheel: closer, further   |   WASD: move, Q E: turn   |   Space: to her   |   Tab: the map   |   M: close"
+                                                   : L"Mouse: turn the mountain   |   Wheel: closer, further   |   M: close";
+                const float fit = (std::min)(1.f, (ui.W - 24 * s) / (std::max)(1.f, ui.Width(keys, body)));
+                ui.Centered(keys, ui.W * .5f, 38 * s, body * fit, Palette::Ink);
+            }
             const XMMATRIX view = camera.BuildViewProjectionMatrix(ui.W / ui.H);
             for (const auto& m : marks)
             {
-                XMFLOAT4 at; XMStoreFloat4(&at, XMVector4Transform(XMVectorSet(m.P.x, m.P.y + 2, m.P.z, 1), view));
+                // (a sign 2 m over its place; her pin on its own point, where the pointer put it)
+                XMFLOAT4 at; XMStoreFloat4(&at, XMVector4Transform(XMVectorSet(m.P.x, m.P.y + (m.Pin ? 0.f : 2.f), m.P.z, 1), view));
+                if (m.Pin)
+                {   // her pin: dashes from her to it (what of them is before the camera), a gold diamond on it
+                    XMFLOAT4 from; XMStoreFloat4(&from, XMVector4Transform(XMVectorSet(her.x, her.y + 2, her.z, 1), view));
+                    if (at.w > .5f && from.w > .5f)
+                    {
+                        const float x0 = (from.x / from.w + 1) * ui.W * .5f, y0 = (1 - from.y / from.w) * ui.H * .5f;
+                        const float x1 = (at.x / at.w + 1) * ui.W * .5f, y1 = (1 - at.y / at.w) * ui.H * .5f;
+                        const float length = std::hypot(x1 - x0, y1 - y0), on = 9 * s, gap = 6 * s;
+                        if (length < 4 * (ui.W + ui.H))
+                            for (float along = 0; along < length; along += on + gap)
+                            {
+                                const float f0 = along / length, f1 = (std::min)(length, along + on) / length;
+                                ui.Line(x0 + (x1 - x0) * f0, y0 + (y1 - y0) * f0, x0 + (x1 - x0) * f1, y0 + (y1 - y0) * f1, 2 * s, m.Tint);
+                            }
+                    }
+                    if (at.w <= 0 || std::abs(at.x / at.w) > 1 || std::abs(at.y / at.w) > 1) continue;
+                    const float x = (at.x / at.w + 1) * ui.W * .5f, y = (1 - at.y / at.w) * ui.H * .5f, pulse = .5f + .5f * std::sin(ui.Time * 3.2f);
+                    ui.Icon(HudArt::Glow, x, y, (44 + 14 * pulse) * s, m.Tint.Fade(.5f));
+                    ui.Icon(HudArt::Glow, x, y, 32 * s, Palette::Black.Fade(.7f));
+                    ui.Icon(HudArt::Marker, x, y, 28 * s, Palette::White);
+                    if (!m.Label.empty()) ui.Centered(m.Label, x, y - 30 * s, labelSize, m.Tint);
+                    continue;
+                }
                 if (at.w <= 0 || std::abs(at.x / at.w) > 1 || std::abs(at.y / at.w) > 1) continue;
                 const float x = (at.x / at.w + 1) * ui.W * .5f, y = (1 - at.y / at.w) * ui.H * .5f, r = m.Size * .5f * s;
                 ui.Rect(x - r - 1 * s, y - r - 1 * s, 2 * r + 2 * s, 2 * r + 2 * s, {0, 0, 0, .55f});

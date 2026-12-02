@@ -37,6 +37,8 @@
 #include <initializer_list>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 
 // The Eagle's Ascent mode (EaglesAscentGame.h). Map A Gate 5, 2026-11-17.
@@ -285,6 +287,9 @@ namespace CaucasianEagle
         mTowerTest = Env(DemoEnvironmentVariable) == "18";   // the towers' stairs, each climbed to its top (TowerTest)
         mLockTest = Env(DemoEnvironmentVariable) == "19";    // the camera free and locked (LockTest)
         mPathTest = Env(DemoEnvironmentVariable) == "20";    // the walk paths between the rings, each walked up and down (PathTest)
+        mRadarTest = Env(DemoEnvironmentVariable) == "21";   // the radar and her pin (RadarTest)
+        // a test's radar whatever the settings say (CAUCASIAN_EAGLE_RADAR: 0 it turns with the view, 1 the north up, 2 none)
+        if (const std::string radar = Env("CAUCASIAN_EAGLE_RADAR"); !radar.empty()) mRadarForced = std::clamp(std::atoi(radar.c_str()), 0, 2);
         if (mLockTest) GetNyxaraKit().SetAutoKeys(&mLockKeys);   // (her click)
         // a test's camera whatever the settings say (CAUCASIAN_EAGLE_CAMERA_LOCK: 1 locked, 0 free), so that any test
         // played as a player can be run with her camera locked
@@ -384,7 +389,7 @@ namespace CaucasianEagle
         mGrowth = mSavedGrowth; AscentGrowth::Clamp(mGrowth); mFormShown = AscentGrowth::Form(mGrowth);
         mWaysideOn = !mSmoke && !mClimb && !mTour;   // (the map's and the creatures' tests: no jars)
         mSoulsOn = mWaysideOn;                       // (nor souls standing about)
-        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest && !mLockTest && !mPathTest;   // (the souls' test: none to come at her while it puts her about)
+        mCreaturesOn = !mMap.Placements.empty() && Env(AscentCreaturesEnvironmentVariable) != "0" && !mSmoke && !mClimb && !mPointerTest && !mGather && !mCameraTest && !mSideWalk && !mSoulTest && !mRideTest && !mFolkTest && !mTowerTest && !mLockTest && !mPathTest && !mRadarTest;   // (the souls' test: none to come at her while it puts her about)
         if (mCreaturesOn)
         {
             BeginLoadingStep("ascent: creatures");
@@ -450,15 +455,15 @@ namespace CaucasianEagle
             mFlairBlue = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "blue";   // (to compare: before her first gear SKY WHEEL in her own blue, as it was for a day)
             mFlairThird = Env("CAUCASIAN_EAGLE_NYXARA_FLAIR") == "third";
         }
-        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest || mLockTest || mPathTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
-        if (mRideTest || mLockTest || mPathTest)
+        if (mNature || mShowTest || mBossFilm || mFolkTest || mTowerTest || mLockTest || mPathTest || mRadarTest) mTourShots = Env("CAUCASIAN_EAGLE_TOUR_SHOTS");
+        if (mRideTest || mLockTest || mPathTest || mRadarTest)
         {   // (a new climb, its save beside its evidence)
             mSavedNest = 0; mSavedBeaten.clear(); mSavedGrowth = {}; mSavedJars.clear(); mSavedLeft.clear(); mSavedSouls.clear();
-            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLockTest ? "lock.sav" : mPathTest ? "path.sav" : "ride.sav"); mSaveTest = true; }
+            if (!mSaveTest) { mSavePath = std::filesystem::path(mLog).parent_path() / (mLockTest ? "lock.sav" : mPathTest ? "path.sav" : mRadarTest ? "radar.sav" : "ride.sav"); mSaveTest = true; }
             std::error_code ignored; std::filesystem::remove(mSavePath, ignored);
             mGrowth = mSavedGrowth;
         }
-        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest || mLockTest || mPathTest)
+        if (mSmoke || mClimb || mTour || mWays || mNature || mGround || mPointerTest || mLedger || mShowTest || mMapTest || mGather || mBossFilm || mCameraTest || mSideWalk || mSoulTest || mRideTest || mFolkTest || mTowerTest || mLockTest || mPathTest || mRadarTest)
         {
             session.Unattended = true;
             std::ofstream(mLog) << "seconds\tevent\tstation\tx\ty\tz\tgrounded\tmissing_ground\tflight\n";
@@ -863,7 +868,7 @@ namespace CaucasianEagle
     EaglesAscentGame::Mouse EaglesAscentGame::ReadMouse(bool inputAllowed) const
     {
         Mouse m;
-        if (mPointerTest || mMapTest) { m.X = mPtX; m.Y = mPtY; m.Down = mPtDown; m.Right = mPtRight; m.Wheel = mPtWheel; }
+        if (mPointerTest || mMapTest || mRadarTest) { m.X = mPtX; m.Y = mPtY; m.Down = mPtDown; m.Right = mPtRight; m.Wheel = mPtWheel; }
         else if (inputAllowed && !GameSession().Unattended)
         {
             POINT point{};
@@ -875,6 +880,344 @@ namespace CaucasianEagle
         m.Click = m.Down && !mMouse.Down;
         m.Moved = std::abs(m.X - mMouse.X) + std::abs(m.Y - mMouse.Y) > .5f;
         return m;
+    }
+
+    // A double click: the pointer's button pressed twice within the desktop's double-click time, the pointer nearly
+    // where it was (GameConstants.h). Read once a frame (Update), whatever is open, so that a press from before a map
+    // was opened is not half of one.
+    bool EaglesAscentGame::DoubleClicked(float realDt)
+    {
+        mSinceClick += realDt;
+        if (!mMouse.Click || mMouse.X < 0) return false;
+        // (an unattended run has no desktop to ask: half a second)
+        const float within = GameSession().Unattended ? .5f : std::clamp(static_cast<float>(GetDoubleClickTime()) / 1000.f, DoubleClickLeast, DoubleClickMost);
+        const bool twice = mSinceClick <= within && std::hypot(mMouse.X - mClickX, mMouse.Y - mClickY) <= DoubleClickPixels * (std::max)(mHudS, 1.f);
+        mSinceClick = twice ? 1e9f : 0.f; mClickX = mMouse.X; mClickY = mMouse.Y;   // (a third press soon after is not another double click)
+        return twice;
+    }
+
+    // Her pin put on the land at (x, z), or taken off ('onPin': it was double-clicked itself). Not put beyond the
+    // land's own reach (the sea round the mountain is within it).
+    void EaglesAscentGame::PutPin(float x, float z, bool onPin)
+    {
+        if (onPin) { mPinned = false; mPinReached = 0; Sound::PlayUi("ui/close", .55f); return; }
+        const XMFLOAT4 reach = mMap.Reach();
+        if (reach.z > reach.x && reach.w > reach.y && (x < reach.x || x > reach.z || z < reach.y || z > reach.w)) { Sound::PlayUi("ui/deny", .5f); return; }
+        const float land = mMap.Land(x, z);
+        mPin = {x, land > -1e8f ? (std::max)(0.f, land) : 0.f, z}; mPinned = true; mPinReached = 0;
+        Sound::PlayUi("ui/buy", .55f);
+    }
+
+    // The map's lines and signs, for the detailed map (M, then Tab) and for the radar: the way, the rings, the footpaths
+    // between them, the caves, the Eagle Nests, the summit and the shore, the cities, the stables, the bosses and the
+    // groups not yet beaten. 'words': what the pointer over a sign shows, the land's height and the zones' names (the
+    // detailed map's; the radar reads none of them). Her, the view and her pin are the caller's to set.
+    void EaglesAscentGame::MapData(AscentMap::Data& d, bool words) const
+    {
+        d.Trail = &mMap.Trail; d.Rings = &mMap.Rings(); d.Caves = &mCaveLines; d.Summit = mMap.Summit;
+        d.Paths.clear(); d.Marks.clear();
+        for (const auto& walk : mMap.RingPaths()) d.Paths.push_back(&walk.P);   // (the walk paths between the rings)
+        const std::wstring none;
+        const auto height = [](float y) { return std::to_wstring(static_cast<int>(std::lround((std::max)(0.f, y)))) + L" m high"; };
+        for (size_t i = 0; i < mMap.Nests.size(); ++i)
+        {
+            const auto& n = mMap.Nests[i];
+            const bool saved = n.Station == mSavedNest;
+            d.Marks.push_back({n.P, saved ? AscentMap::NestSaved : AscentMap::Nest, words ? L"Eagle Nest " + std::to_wstring(i + 1) : none,
+                               words ? height(n.P.y) + (saved ? L"  -  her save is here" : L"  -  H saves") : none, 0});
+        }
+        if (!mMap.Stations.empty())
+        {
+            const auto top = std::max_element(mMap.Stations.begin(), mMap.Stations.end(), [](const auto& a, const auto& b) { return a.P.y < b.P.y; });
+            d.Marks.push_back({top->P, AscentMap::Summit, words ? std::wstring(L"Amiran's summit") : none, words ? height(top->P.y) + L"  -  the end of the way" : none, 0});
+            d.Marks.push_back({mMap.Stations.front().P, AscentMap::Start, words ? std::wstring(L"The shore") : none, words ? std::wstring(L"Where the climb begins") : none, 0});
+        }
+        for (const auto& c : mMap.CliffCities)     // (2026-11-28, the owner: "i cant see it on map M or M+tab")
+            d.Marks.push_back({c.Middle, AscentMap::City, words ? std::wstring(c.Name()) : none,
+                               words ? height(c.Middle.y) + L"  -  " + std::to_wstring(c.Buildings) + L" buildings on " + std::to_wstring(c.Levels) + L" terraces" : none, c.Tint()});
+        for (const auto& st : mMap.RingStables)
+            d.Marks.push_back({st.P, AscentMap::Stable,
+                               words ? std::wstring(st.Ring == 1 ? L"The fire horse's stable" : st.Ring == 2 ? L"The frost horse's stable" : L"The Caucasian horse's stable") : none,
+                               words ? height(st.P.y) + L"  -  where its horse is kept" : none, std::clamp(st.Ring, 0, 2)});
+        if (mCreaturesOn)
+        {
+            const auto& beaten = mCreatures.MountainBeaten();
+            const std::unordered_set<std::string_view> gone(beaten.begin(), beaten.end());   // (the radar asks four times a second: each asked once)
+            std::vector<int> left(mMap.Placements.size(), 0);
+            std::vector<std::vector<std::pair<int, int>>> kinds(words ? mMap.Placements.size() : 0);   // (kind, how many) left in each group
+            for (const auto& c : mCreatureList)
+            {
+                if (c.Group < 0 || c.Group >= static_cast<int>(left.size()) || gone.count(c.Id) != 0) continue;
+                ++left[static_cast<size_t>(c.Group)];
+                if (!words) continue;
+                auto& k = kinds[static_cast<size_t>(c.Group)];
+                auto found = std::find_if(k.begin(), k.end(), [&](const auto& e) { return e.first == c.Kind; });
+                if (found == k.end()) k.push_back({c.Kind, 1}); else ++found->second;
+            }
+            for (size_t i = 0; i < mMap.Placements.size(); ++i)
+            {
+                const auto& pl = mMap.Placements[i];
+                std::wstring who;
+                if (words)
+                    for (const auto& [kind, count] : kinds[i]) who += (who.empty() ? L"" : L", ") + (count > 1 ? std::to_wstring(count) + L" " : L"") + Journey::KindTitle(kind);
+                if (pl.Boss)
+                    d.Marks.push_back({pl.P, left[i] ? AscentMap::Boss : AscentMap::BossBeaten, words ? std::wstring(Journey::KindTitle(Journey::KindByName(pl.Kinds[0]))) : none,
+                                       words ? (left[i] ? height(pl.P.y) + L"  -  a boss" : std::wstring(L"Beaten")) : none, left[i], static_cast<int>(i)});
+                else if (left[i])
+                    d.Marks.push_back({pl.P, pl.Cave >= 0 ? AscentMap::CaveGroup : AscentMap::Group, who, words ? height(pl.P.y) + (pl.Cave >= 0 ? L"  -  in a cave" : L"") : none,
+                                       left[i], static_cast<int>(i)});
+            }
+        }
+        if (!words) return;
+        d.Land = [this](float x, float z) { return mMap.Land(x, z); };
+        d.ZoneAt = [this](float y)
+        {
+            const auto* zone = mMap.ZoneAt(y);
+            std::wstring place = zone ? Words(zone->Name) : L"";
+            if (const size_t cut = place.find(L' '); cut != std::wstring::npos && place.size() > 5 && place[0] == L'M' && place[1] == L'A') place = place.substr(cut + 1);
+            if (const size_t cut = place.find(L' '); cut != std::wstring::npos && place.size() > 1 && std::iswupper(place[0]) && std::iswupper(place[1])) place = place.substr(cut + 1);
+            return place;
+        };
+    }
+
+    // The radar's and her pin's test (EaglesAscentGame.h). Played as a player plays it: the pointer by the test's own
+    // (ReadMouse), its button pressed twice for a double click.
+    void EaglesAscentGame::RadarTest(DoorwaysGameHost& host, float realDt)
+    {
+        auto& world = host.World; auto& session = GameSession(); auto& p = world.MainPlayer; auto& cam = world.MainCamera;
+        if (mClock < 3 || !world.RuntimeScene || !world.RuntimeScene->Loaded || mMap.Trail.empty() || mHudW <= 0) return;
+        host.Combat.RestorePlayerHealth(world, 10000);   // (she is kept whole)
+        const auto table = std::filesystem::path(mLog).parent_path() / "radar.tsv";
+        const auto fault = [&](const char* why) { ++mRadarBad; std::ofstream(table, std::ios::app) << "fault\t" << why << '\n'; };
+        const auto check = [&](bool ok, const char* why) { if (!ok) fault(why); };
+        const auto row = [&](const char* name, std::initializer_list<std::pair<const char*, float>> values)
+        {
+            std::ofstream out(table, std::ios::app);
+            out << name << std::fixed << std::setprecision(3);
+            for (const auto& value : values) out << '\t' << value.first << '=' << value.second;
+            out << '\n';
+        };
+        const auto picture = [&](const wchar_t* name) { if (!mTourShots.empty()) mHudShot = name; };
+        const auto trailAt = [&](float along) { return mMap.Trail[static_cast<size_t>(std::clamp(along / EaglesAscent::TrailStep, 0.f, static_cast<float>(mMap.Trail.size() - 1)))]; };
+        const auto finish = [&]
+        {
+            mRadarForced = -1; mPtDown = false;
+            const char* verdict = mRadarBad == 0 ? "RADAR_PASS" : "RADAR_FAIL";
+            std::ofstream(table, std::ios::app) << verdict << "\tbad=" << mRadarBad << '\n';
+            Evidence(world, verdict); mRadarTest = false; PostQuitMessage(mRadarBad == 0 ? 0 : 2);
+        };
+        enum : int { AtPlace, AtView, AtMap, AtAhead, AtAside, AtNorth, AtFar, AtFly, AtLanded, AtReached, AtNest };
+        const auto go = [&](int next) { mRadarStep = next; mRadarClock = 0; mRadarOnce = 0; };
+        constexpr float Along = 60.f;   // m up the way: where she stands
+        if (mRadarStep < 0)
+        {   // on the way near its start, facing up it; the camera free; the radar turning with the view
+            std::ofstream(table, std::ios::trunc) << "step\twhat\n";
+            const XMFLOAT3 before = trailAt(Along - 4.f), after = trailAt(Along + 4.f);
+            mRadarHome = trailAt(Along);
+            if (float ground = mRadarHome.y; Standable(*world.RuntimeScene, mRadarHome, ground)) mRadarHome.y = ground;
+            mRadarYaw = std::atan2(after.x - before.x, after.z - before.z);
+            Put(host, mRadarHome, mRadarYaw);
+            GetNyxaraKit().SetCameraLock(0);
+            mRadarForced = 0; mPtX = mHudW * .5f; mPtY = mHudH * .5f; mPtDown = false;
+            go(AtPlace);
+            return;
+        }
+        mRadarClock += realDt;
+        const float t = mRadarClock;
+        const bool once = mRadarOnce == 0;
+        const AscentMap::RadarDrawn drawn = mChart.LastRadar();   // (as the last frame's HUD drew it)
+        const float rim = RadarRadius * std::clamp(mHudS, .8f, 1.5f);
+        const auto about = [](float value, float want, float by) { return std::abs(value - want) <= by; };
+        const auto yes = [](bool value) { return value ? 1.f : 0.f; };
+        // the pointer's button pressed twice: down for .1 s from 'from' at (x0, y0), and again 'gap' s later at (x1, y1)
+        mPtDown = false;
+        const auto twoPresses = [&](float from, float gap, float x0, float y0, float x1, float y1)
+        {
+            if (t < from || t >= from + gap + .35f) return;
+            if (t < from + gap - .05f) { mPtX = x0; mPtY = y0; } else { mPtX = x1; mPtY = y1; }
+            mPtDown = (t >= from && t < from + .1f) || (t >= from + gap && t < from + gap + .1f);
+        };
+        switch (mRadarStep)
+        {
+        case AtPlace:   // on her feet, the view up the way: the radar as she plays
+            cam.Yaw = mRadarYaw;
+            if (t >= 1.2f && once && p.IsGrounded)
+            {
+                mRadarOnce = 1; mRadarScale = drawn.Scale;
+                row("play", {{"rows", static_cast<float>(drawn.Rows)}, {"lines", static_cast<float>(drawn.Lines)}, {"signs", static_cast<float>(drawn.Signs)},
+                             {"px_a_metre", drawn.Scale}, {"up", drawn.Up}, {"view_yaw", cam.Yaw}, {"reach", mRadarReach}, {"rim_px", rim}});
+                check(drawn.Rows >= 40, "no_picture_in_the_radar");
+                check(drawn.Lines >= 4, "the_way_not_in_the_radar");                       // (she stands on it)
+                check(about(std::remainder(drawn.Up - cam.Yaw, XM_2PI), 0, .02f), "the_radar_not_turned_with_the_view");
+                check(about(mRadarReach, RadarReachOnFoot, 1.f), "reach_on_foot");
+                check(about(drawn.Scale, rim * AscentMap::RadarSeen / RadarReachOnFoot, .02f), "radar_scale");
+                check(!drawn.Pin && !mPinned, "a_pin_before_any");
+                picture(L"radar_1_play");
+            }
+            if (once && t >= 8.f) { fault("not_on_her_feet"); finish(); return; }
+            if (mRadarOnce == 1 && t >= 1.8f) { mView.Toggle(session, cam, mMap.Trail, mMap.Summit, mMap.Reach()); mView.Explored = true; go(AtView); }   // (as M does)
+            break;
+        case AtView:    // M, the mountain in 3D; Space, to her; a double click on the land: her pin under the pointer
+        {
+            const float x = mHudW * .56f, y = mHudH * .62f;
+            if (t >= .3f && once) { mViewHome = true; mRadarOnce = 1; }
+            twoPresses(1.4f, .25f, x, y, x, y);
+            if (mRadarOnce == 1 && (mPinned || t >= 2.1f))
+            {   // (the frame after it was put: where that view's own camera had it then, mRadarPinX and Y)
+                mRadarOnce = 2;
+                const float land = mMap.Land(mPin.x, mPin.z);
+                row("pin_3d", {{"pinned", yes(mPinned)}, {"x", mPin.x}, {"y", mPin.y}, {"z", mPin.z}, {"land", land}, {"on_screen", yes(mRadarPinOn)},
+                               {"screen_x", mRadarPinX}, {"screen_y", mRadarPinY}, {"pointer_x", x}, {"pointer_y", y},
+                               {"from_her", std::hypot(mPin.x - p.Position.x, mPin.z - p.Position.z)}, {"at_s", t}});
+                check(mView.Open && session.FreeCursor, "the_mountain_not_open");
+                check(mPinned, "double_click_3d_no_pin");
+                check(mRadarPinOn && std::hypot(mRadarPinX - x, mRadarPinY - y) <= 2.f, "pin_3d_not_under_the_pointer");
+                check(about(mPin.y, (std::max)(0.f, land), .05f), "pin_3d_not_on_the_land");
+                picture(L"radar_2_pin_3d");
+            }
+            // her pin double-clicked (where it is on the screen now): taken off
+            if (mRadarPinOn) twoPresses(2.6f, .25f, mRadarPinX, mRadarPinY, mRadarPinX, mRadarPinY); else twoPresses(2.6f, .25f, x, y, x, y);
+            if (t >= 3.3f && mRadarOnce == 2) { mRadarOnce = 3; row("pin_3d_off", {{"pinned", yes(mPinned)}}); check(!mPinned, "double_click_on_her_pin_3d_kept_it"); }
+            twoPresses(3.6f, .25f, mHudW * .5f, 6.f, mHudW * .5f, 6.f);   // the top of the screen (the sky, or far land): told, not judged
+            if (t >= 4.3f && mRadarOnce == 3) { mRadarOnce = 4; row("pin_3d_top", {{"pinned", yes(mPinned)}, {"x", mPin.x}, {"z", mPin.z}}); }
+            if (t >= 4.5f)
+            {   // Tab: the detailed map
+                if (!mChart.Loaded()) { fault("no_detailed_map"); finish(); return; }
+                mPinned = false; mView.Hide(session, cam); mChart.Show(p.Position); go(AtMap);
+            }
+            break;
+        }
+        case AtMap:     // Tab, the detailed map at her: a double click 120 m east and 80 m north of her
+        {
+            const XMFLOAT2 at = mChart.ScreenOf(p.Position.x + 120.f, p.Position.z + 80.f);
+            twoPresses(.8f, .25f, at.x, at.y, at.x, at.y);
+            if (t >= 1.5f && once)
+            {
+                mRadarOnce = 1;
+                row("pin_map", {{"pinned", yes(mPinned)}, {"east_of_her", mPin.x - p.Position.x}, {"north_of_her", mPin.z - p.Position.z}, {"y", mPin.y},
+                                {"land", mMap.Land(mPin.x, mPin.z)}, {"px_a_metre", mChart.Scale()}});
+                check(mChart.Open && session.FreeCursor, "the_map_not_open");
+                check(mPinned, "double_click_map_no_pin");
+                check(about(mPin.x, p.Position.x + 120.f, .2f) && about(mPin.z, p.Position.z + 80.f, .2f), "pin_map_not_under_the_pointer");
+                check(about(mPin.y, (std::max)(0.f, mMap.Land(mPin.x, mPin.z)), .05f), "pin_map_not_on_the_land");
+                picture(L"radar_3_pin_map");
+            }
+            const XMFLOAT2 on = mChart.ScreenOf(mPin.x, mPin.z);
+            twoPresses(1.9f, .25f, on.x, on.y, on.x, on.y);                // her pin double-clicked: taken off
+            if (t >= 2.6f && mRadarOnce == 1) { mRadarOnce = 2; row("pin_map_off", {{"pinned", yes(mPinned)}}); check(!mPinned, "double_click_on_her_pin_map_kept_it"); }
+            twoPresses(2.9f, .9f, at.x, at.y, at.x, at.y);                 // two presses .9 s apart: not a double click
+            if (t >= 4.2f && mRadarOnce == 2) { mRadarOnce = 3; row("slow", {{"pinned", yes(mPinned)}}); check(!mPinned, "two_slow_presses_made_a_pin"); }
+            twoPresses(4.8f, .25f, at.x, at.y, at.x + 60.f, at.y + 30.f);  // two presses 67 px apart: not one
+            if (t >= 5.5f && mRadarOnce == 3) { mRadarOnce = 4; row("apart", {{"pinned", yes(mPinned)}}); check(!mPinned, "two_presses_apart_made_a_pin"); mChart.ShowAt(0, 0, 0); }
+            twoPresses(6.3f, .25f, 12.f, mHudH * .5f, 12.f, mHudH * .5f);   // the whole map: off the picture's side: no pin
+            if (t >= 7.f && mRadarOnce == 4) { mRadarOnce = 5; row("off_the_picture", {{"pinned", yes(mPinned)}, {"px_a_metre", mChart.Scale()}}); check(!mPinned, "a_pin_off_the_picture"); mChart.Show(p.Position); }
+            const XMFLOAT3 ahead = trailAt(Along + 80.f);                   // her pin 80 m up the way
+            const XMFLOAT2 up = mChart.ScreenOf(ahead.x, ahead.z);
+            if (mRadarOnce == 5) twoPresses(7.6f, .25f, up.x, up.y, up.x, up.y);
+            if (t >= 8.3f && mRadarOnce == 5)
+            {
+                mRadarOnce = 6;
+                row("pin_up_the_way", {{"pinned", yes(mPinned)}, {"off_m", std::hypot(mPin.x - ahead.x, mPin.z - ahead.z)}, {"from_her", std::hypot(mPin.x - p.Position.x, mPin.z - p.Position.z)}});
+                check(mPinned && about(mPin.x, ahead.x, .2f) && about(mPin.z, ahead.z, .2f), "pin_up_the_way");
+            }
+            if (t >= 8.5f) { session.EscapePressed = true; go(AtAhead); }
+            break;
+        }
+        case AtAhead:   // she plays; the view toward her pin: it is straight up the glass, as far as it is
+        case AtAside:   // the view a quarter turn to the right of it: it is at the left of the glass
+        case AtNorth:   // the north up: it is where the east and the north put it, whatever the view
+        {
+            const float dx = mPin.x - p.Position.x, dz = mPin.z - p.Position.z, flat = std::hypot(dx, dz);
+            cam.Yaw = std::atan2(dx, dz) + (mRadarStep == AtAhead ? 0.f : XM_PIDIV2);
+            mRadarForced = mRadarStep == AtNorth ? 1 : 0;
+            if (t >= 1.2f && once)
+            {
+                mRadarOnce = 1;
+                row(mRadarStep == AtAhead ? "ahead" : mRadarStep == AtAside ? "aside" : "north_up",
+                    {{"pin", yes(drawn.Pin)}, {"in_glass", yes(drawn.PinInGlass)}, {"x", drawn.PinX}, {"y", drawn.PinY}, {"metres", flat}, {"px_a_metre", drawn.Scale},
+                     {"up", drawn.Up}, {"view_yaw", cam.Yaw}, {"east", dx}, {"north", dz}});
+                check(!mChart.Open && !mView.Open && !session.FreeCursor, "esc_did_not_close_the_map");
+                check(mPinned && drawn.Pin && drawn.PinInGlass, "pin_not_in_the_glass");
+                if (mRadarStep == AtAhead) check(std::abs(drawn.PinX) <= 1.5f && about(drawn.PinY, -flat * drawn.Scale, 1.5f), "pin_ahead_not_at_the_top");
+                else if (mRadarStep == AtAside) check(std::abs(drawn.PinY) <= 1.5f && about(drawn.PinX, -flat * drawn.Scale, 1.5f), "pin_not_at_the_left");
+                else check(drawn.Up == 0 && about(drawn.PinX, dx * drawn.Scale, 1.5f) && about(drawn.PinY, -dz * drawn.Scale, 1.5f), "north_up_pin_misplaced");
+                picture(mRadarStep == AtAhead ? L"radar_4_pin_ahead" : mRadarStep == AtAside ? L"radar_5_pin_at_the_left" : L"radar_6_north_up");
+            }
+            if (t >= 1.7f) { const int next = mRadarStep + 1; if (next == AtFar) mRadarForced = 0; go(next); }
+            break;
+        }
+        case AtFar:     // her pin 600 m up the way: an arrowhead on the rim toward it
+        {
+            if (once) { const XMFLOAT3 far600 = trailAt(Along + 600.f); PutPin(far600.x, far600.z, false); mRadarOnce = 1; break; }
+            const float dx = mPin.x - p.Position.x, dz = mPin.z - p.Position.z;
+            cam.Yaw = std::atan2(dx, dz);
+            if (t >= 1.2f && mRadarOnce == 1)
+            {
+                mRadarOnce = 2;
+                row("far", {{"pin", yes(drawn.Pin)}, {"in_glass", yes(drawn.PinInGlass)}, {"x", drawn.PinX}, {"y", drawn.PinY}, {"metres", std::hypot(dx, dz)}, {"rim_px", rim}});
+                check(mPinned && drawn.Pin && !drawn.PinInGlass, "far_pin_not_on_the_rim");
+                check(std::abs(drawn.PinX) <= 1.5f && about(drawn.PinY, -rim * AscentMap::RadarOnRim, 1.5f), "far_pin_not_at_the_rims_top");
+                picture(L"radar_7_pin_far");
+            }
+            if (t >= 1.7f) go(AtFly);
+            break;
+        }
+        case AtFly:     // on her wings the radar shows twice as far
+            if (once) { session.FreeFlightEnd = false; session.FreeFlightLandSpeed = 0; session.FreeFlightTakeoff = true; mRadarOnce = 1; break; }
+            if (mRadarOnce == 1 && p.TraversalMode == DoorwaysPlayerTraversalMode::Flight && !p.IsGrounded) { mRadarOnce = 2; mRadarClock = 0; break; }
+            if (mRadarOnce == 1 && t >= 6.f) { fault("did_not_take_off"); go(AtLanded); break; }
+            if (mRadarOnce == 2 && t >= 3.f)
+            {
+                row("flying", {{"reach", mRadarReach}, {"px_a_metre", drawn.Scale}, {"on_foot_px_a_metre", mRadarScale}, {"y", p.Position.y}});
+                check(about(mRadarReach, RadarReachFast, 3.f), "reach_on_her_wings");
+                check(about(drawn.Scale, mRadarScale * RadarReachOnFoot / RadarReachFast, .02f), "radar_scale_on_her_wings");
+                picture(L"radar_8_on_her_wings");
+                mRadarOnce = 3;
+            }
+            if (mRadarOnce == 3 && t >= 3.4f) { Put(host, mRadarHome, mRadarYaw); go(AtLanded); }   // (Put ends her flight)
+            break;
+        case AtLanded:  // on her feet again: 100 m; her pin 40 m up the way, still hers at 40 m
+            if (once) { const XMFLOAT3 near40 = trailAt(Along + 40.f); PutPin(near40.x, near40.z, false); mRadarOnce = 1; break; }
+            cam.Yaw = mRadarYaw;
+            if (t >= 3.f && mRadarOnce == 1)
+            {
+                mRadarOnce = 2;
+                row("landed", {{"reach", mRadarReach}, {"pinned", yes(mPinned)}, {"from_her", std::hypot(mPin.x - p.Position.x, mPin.z - p.Position.z)}});
+                check(about(mRadarReach, RadarReachOnFoot, 3.f), "reach_back_on_her_feet");
+                check(mPinned, "pin_lost_40_m_from_her");
+                XMFLOAT3 there = mPin;
+                if (float ground = there.y; Standable(*world.RuntimeScene, there, ground)) there.y = ground;
+                Put(host, there, mRadarYaw);   // (she comes to it)
+                go(AtReached);
+            }
+            break;
+        case AtReached: // at her pin: it is taken off, and the HUD says so
+            if (t >= .6f && once)
+            {
+                mRadarOnce = 1;
+                row("reached", {{"pinned", yes(mPinned)}, {"said_for", mPinReached}, {"from_it", std::hypot(mPin.x - p.Position.x, mPin.z - p.Position.z)}, {"under_it", mPin.y - p.Position.y}});
+                check(!mPinned && mPinReached > 0, "her_pin_not_taken_off_at_it");
+                picture(L"radar_9_at_her_pin");
+            }
+            if (t >= 1.f)
+            {
+                if (mMap.Nests.empty()) { finish(); return; }
+                mMap.Visit(host, mMap.Nests.front().Station);
+                go(AtNest);
+            }
+            break;
+        case AtNest:    // in the first Eagle Nest: its sign in the glass; the next one's on the rim
+            if (t >= 1.5f && once)
+            {
+                mRadarOnce = 1;
+                row("nest", {{"signs", static_cast<float>(drawn.Signs)}, {"lines", static_cast<float>(drawn.Lines)}, {"next_nest", yes(drawn.Nest)}, {"next_in_glass", yes(drawn.NestInGlass)}});
+                check(drawn.Signs >= 1, "no_sign_in_the_radar_at_a_nest");
+                picture(L"radar_10_in_a_nest");
+            }
+            if (t >= 2.f) { finish(); return; }
+            break;
+        default: finish(); return;
+        }
     }
 
     void EaglesAscentGame::MapTest(DoorwaysGameHost& host, float realDt)
@@ -3331,11 +3674,13 @@ namespace CaucasianEagle
         if (mSoulTest) SoulTest(host, realDt);   // (here: it opens and closes her window too)
         if (mRideTest) RideTest(host, realDt);
         mMouse = ReadMouse(inputAllowed);   // (her menu and her window read it)
+        const bool twice = DoubleClicked(realDt);   // (her pin, on either map)
 
         // Esc: the pause panel (DrawHud); its keys
         // M: the whole mountain from outside, to turn and look over (MountainView.h). The game stands still; M or Esc closes it.
         if (MountainView::Tried() && !mView.Open && mClock > 1 && mClock < 1.5f) mView.Toggle(session, world.MainCamera, mMap.Trail, mMap.Summit, mMap.Reach());
         if (mMapTest) MapTest(host, realDt);
+        if (mRadarTest) RadarTest(host, realDt);
         if (mPathTest) PathTest(host, realDt);   // (before the maps' own frames below: it opens them for its pictures)
         // M: the mountain in 3D, as before 0.5.2's detailed map (owner, 2026-11-21: "i like old map better for M"); Tab
         // from it the detailed map (AscentMap) and back; M or Esc closes either
@@ -3363,6 +3708,15 @@ namespace CaucasianEagle
                 const float keyX = (held('D', VK_RIGHT) ? 1.f : 0.f) - (held('A', VK_LEFT) ? 1.f : 0.f);
                 const float keyZ = (held('W', VK_UP) ? 1.f : 0.f) - (held('S', VK_DOWN) ? 1.f : 0.f);
                 const float zoom = (held(VK_OEM_PLUS, VK_ADD) || held('E', 'E') ? 1.f : 0.f) - (held(VK_OEM_MINUS, VK_SUBTRACT) || held('Q', 'Q') ? 1.f : 0.f);
+                if (twice)
+                {   // her pin: put where the map was double-clicked; double-clicked itself, taken off
+                    float x = 0, z = 0;
+                    if (mChart.WorldAt(mMouse.X, mMouse.Y, x, z))
+                    {
+                        const XMFLOAT2 at = mChart.ScreenOf(mPin.x, mPin.z);
+                        PutPin(x, z, mPinned && std::hypot(at.x - mMouse.X, at.y - mMouse.Y) <= PinGrabPixels * mHudS);
+                    }
+                }
                 mChart.Update(mMouse.X, mMouse.Y, mMouse.Down, mMouse.Click, mMouse.Wheel, keyX, keyZ, zoom, Press(VK_SPACE, inputAllowed), p.Position, realDt, mHudW, mHudH, mHudS);
                 kit.SetInputBlocked(true);
                 kit.Update(world, host.WorldRender, host.Combat, 0, realDt, false);
@@ -3385,10 +3739,29 @@ namespace CaucasianEagle
                 in.Zoom = (held(VK_OEM_PLUS, VK_ADD) ? 1.f : 0.f) - (held(VK_OEM_MINUS, VK_SUBTRACT) ? 1.f : 0.f);
                 in.Home = Press(VK_SPACE, inputAllowed) || mViewHome; mViewHome = false;
                 mView.Explore(world.MainCamera, in, p.Position, realDt, mHudH, [this](float x, float z) { return mMap.Land(x, z); });
+                if (twice)
+                {   // her pin: on the land under the pointer (the camera as Explore has just set it); double-clicked
+                    // itself, taken off; the sky double-clicked: nothing
+                    XMFLOAT3 at{}; float sx = 0, sy = 0;
+                    if (mPinned && MountainView::OnScreen(world.MainCamera, mPin, mHudW, mHudH, sx, sy) &&
+                        std::hypot(sx - mMouse.X, sy - mMouse.Y) <= PinGrabPixels * mHudS) PutPin(mPin.x, mPin.z, true);
+                    else if (mView.Pick(world.MainCamera, mMouse.X, mMouse.Y, mHudW, mHudH, [this](float x, float z) { return mMap.Land(x, z); }, at)) PutPin(at.x, at.z, false);
+                    else Sound::PlayUi("ui/deny", .5f);
+                }
+                if (mRadarTest) mRadarPinOn = mPinned && MountainView::OnScreen(world.MainCamera, mPin, mHudW, mHudH, mRadarPinX, mRadarPinY);   // (its test reads it)
                 kit.SetInputBlocked(true);
                 kit.Update(world, host.WorldRender, host.Combat, 0, realDt, false);
                 return;
             }
+        }
+        // her pin is taken off when she comes to it (not while her window has her up in its sky, StudioIn)
+        mPinReached = (std::max)(0.f, mPinReached - realDt);
+        if (mPinned && !mStudio && std::hypot(p.Position.x - mPin.x, p.Position.z - mPin.z) <= PinReach && std::abs(p.Position.y - mPin.y) <= PinReachHeight)
+        { mPinned = false; mPinReached = PinReachedSeconds; Sound::PlayUi("ui/page", .5f); }
+        {   // the radar shows further round her on her horse and on her wings (eased); its signs' clock
+            const float reach = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight || kit.Riding() ? RadarReachFast : RadarReachOnFoot;
+            mRadarReach = mRadarReach < 1 ? reach : mRadarReach + (reach - mRadarReach) * (std::min)(1.f, realDt * RadarReachEase);
+            mRadarSigns += realDt;
         }
         // the groups around the way (0.5.2): their places on the ground once it is up, and the creatures on their lines again
         // (since 2026-11-28 as the program starts, ReadyAtStart; here only with CAUCASIAN_EAGLE_LOAD_AT_PLAY=1, as before)
@@ -3783,74 +4156,21 @@ namespace CaucasianEagle
         Ui ui(context, text);
         mHudW = ui.W; mHudH = ui.H; mHudS = ui.S;
         const float s = std::clamp(ui.S, .8f, 1.5f);
-        if (mChart.Open)
-        {   // M: the detailed map (AscentMap): the way, the rings, the caves, the nests, the bosses, the creatures left, her
-            const auto& p = context.World.MainPlayer;
-            AscentMap::Data d;
-            d.Trail = &mMap.Trail; d.Rings = &mMap.Rings();
-            for (const auto& walk : mMap.RingPaths()) d.Paths.push_back(&walk.P);   // (the walk paths between the rings)
+        if (mCaveLines.empty())
             for (const auto& cave : mMap.Caves())
-            {
+            {   // (each cave's middle line, for the detailed map and the radar: once)
                 std::vector<XMFLOAT3> line;
                 for (const auto& q : cave.Line) line.push_back({q.X, q.Y, q.Z});
-                d.Caves.push_back(std::move(line));
+                mCaveLines.push_back(std::move(line));
             }
-            const auto height = [](float y) { return std::to_wstring(static_cast<int>(std::lround((std::max)(0.f, y)))) + L" m high"; };
-            for (size_t i = 0; i < mMap.Nests.size(); ++i)
-            {
-                const auto& n = mMap.Nests[i];
-                const bool saved = n.Station == mSavedNest;
-                d.Marks.push_back({n.P, saved ? AscentMap::NestSaved : AscentMap::Nest, L"Eagle Nest " + std::to_wstring(i + 1),
-                                   height(n.P.y) + (saved ? L"  -  her save is here" : L"  -  H saves"), 0});
-            }
-            if (!mMap.Stations.empty())
-            {
-                const auto top = std::max_element(mMap.Stations.begin(), mMap.Stations.end(), [](const auto& a, const auto& b) { return a.P.y < b.P.y; });
-                d.Marks.push_back({top->P, AscentMap::Summit, L"Amiran's summit", height(top->P.y) + L"  -  the end of the way", 0});
-                d.Marks.push_back({mMap.Stations.front().P, AscentMap::Start, L"The shore", L"Where the climb begins", 0});
-            }
-            for (const auto& c : mMap.CliffCities)     // (2026-11-28, the owner: "i cant see it on map M or M+tab")
-                d.Marks.push_back({c.Middle, AscentMap::City, c.Name(), height(c.Middle.y) + L"  -  " + std::to_wstring(c.Buildings) + L" buildings on " +
-                                   std::to_wstring(c.Levels) + L" terraces", c.Tint()});
-            for (const auto& st : mMap.RingStables)
-                d.Marks.push_back({st.P, AscentMap::Stable, st.Ring == 1 ? L"The fire horse's stable" : st.Ring == 2 ? L"The frost horse's stable" : L"The Caucasian horse's stable",
-                                   height(st.P.y) + L"  -  where its horse is kept", std::clamp(st.Ring, 0, 2)});
-            if (mCreaturesOn)
-            {
-                const auto& beaten = mCreatures.MountainBeaten();
-                std::vector<int> left(mMap.Placements.size(), 0);
-                std::vector<std::vector<std::pair<int, int>>> kinds(mMap.Placements.size());   // (kind, how many) left in each group
-                for (const auto& c : mCreatureList)
-                {
-                    if (c.Group < 0 || c.Group >= static_cast<int>(left.size()) || std::find(beaten.begin(), beaten.end(), c.Id) != beaten.end()) continue;
-                    ++left[static_cast<size_t>(c.Group)];
-                    auto& k = kinds[static_cast<size_t>(c.Group)];
-                    auto found = std::find_if(k.begin(), k.end(), [&](const auto& e) { return e.first == c.Kind; });
-                    if (found == k.end()) k.push_back({c.Kind, 1}); else ++found->second;
-                }
-                for (size_t i = 0; i < mMap.Placements.size(); ++i)
-                {
-                    const auto& pl = mMap.Placements[i];
-                    std::wstring who;
-                    for (const auto& [kind, count] : kinds[i]) who += (who.empty() ? L"" : L", ") + (count > 1 ? std::to_wstring(count) + L" " : L"") + Journey::KindTitle(kind);
-                    if (pl.Boss)
-                        d.Marks.push_back({pl.P, left[i] ? AscentMap::Boss : AscentMap::BossBeaten, std::wstring(Journey::KindTitle(Journey::KindByName(pl.Kinds[0]))),
-                                           left[i] ? height(pl.P.y) + L"  -  a boss" : L"Beaten", left[i]});
-                    else if (left[i])
-                        d.Marks.push_back({pl.P, pl.Cave >= 0 ? AscentMap::CaveGroup : AscentMap::Group, who, height(pl.P.y) + (pl.Cave >= 0 ? L"  -  in a cave" : L""), left[i]});
-                }
-            }
+        if (mChart.Open)
+        {   // M: the detailed map (AscentMap): the way, the rings, the caves, the nests, the bosses, the creatures left, her, her pin
+            const auto& p = context.World.MainPlayer;
+            AscentMap::Data d;
+            MapData(d, true);
             d.Her = p.Position; d.HerYaw = p.Yaw; d.LookYaw = context.World.MainCamera.Yaw;
-            d.Flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight; d.Summit = mMap.Summit;
-            d.Land = [this](float x, float z) { return mMap.Land(x, z); };
-            d.ZoneAt = [this](float y)
-            {
-                const auto* zone = mMap.ZoneAt(y);
-                std::wstring place = zone ? Words(zone->Name) : L"";
-                if (const size_t cut = place.find(L' '); cut != std::wstring::npos && place.size() > 5 && place[0] == L'M' && place[1] == L'A') place = place.substr(cut + 1);
-                if (const size_t cut = place.find(L' '); cut != std::wstring::npos && place.size() > 1 && std::iswupper(place[0]) && std::iswupper(place[1])) place = place.substr(cut + 1);
-                return place;
-            };
+            d.Flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
+            d.Pinned = mPinned; d.Pin = mPin;
             mChart.Draw(ui, d);
             DrawMenu(ui);
             return true;
@@ -3882,6 +4202,7 @@ namespace CaucasianEagle
                         marks.push_back({pl.P, L"", pl.Cave >= 0 ? Color{.85f, .45f, .3f, .9f} : Color{.8f, .3f, .3f, .9f}, 4});
                 }
             }
+            if (mPinned) marks.push_back({mPin, L"HER PIN", Palette::GoldLight, 10, true});
             mView.DrawHud(ui, context.World.MainCamera, context.World.MainPlayer.Position, mMap.Summit, marks);
             return true;
         }
@@ -3909,15 +4230,72 @@ namespace CaucasianEagle
         const float body = 13 * s / DoorwaysUiFontHeight, title = 16 * s / DoorwaysUiFontHeight, big = 24 * s / DoorwaysUiFontHeight, tiny = 12 * s / DoorwaysUiFontHeight;
         const auto& p = context.World.MainPlayer;
 
-        // where she is: the height of the mountain and its zone, at the top left
+        // where she is: the height of the mountain and its zone, at the top left under the radar
         const auto* zone = mMap.ZoneAt(p.Position.y);
         std::wstring place = zone ? Words(zone->Name) : L"";
         if (const size_t cut = place.find(L' '); cut != std::wstring::npos && place.size() > 5 && place[0] == L'M' && place[1] == L'A') place = place.substr(cut + 1);   // "MA05 SHRINE Eagle shrine..." -> without the id
         if (const size_t cut = place.find(L' '); cut != std::wstring::npos && !place.empty() && std::iswupper(place[0]) && std::iswupper(place[1])) place = place.substr(cut + 1);
         std::wostringstream line; line << std::fixed << std::setprecision(0) << std::max(0.f, p.Position.y) << L" m  of  " << mMap.Summit << L" m";
-        ui.Rect(14 * s, 14 * s, 330 * s, 54 * s, {.015f, .025f, .04f, .7f});
-        ui.Text(line.str(), 24 * s, 20 * s, title, Palette::Gold);
-        ui.Text(place + (mMap.AirNow[0] ? std::wstring(L"   |   ") + mMap.AirNow : L""), 24 * s, 44 * s, body, Palette::Ink);
+        // The radar at the top left (0.5.6, AscentMap::DrawRadar; the settings' Radar row: it turns with the view, keeps
+        // the north up, or is not shown), her pin in the world, and under the radar where she is and how far her pin is.
+        const int radarMode = mRadarForced >= 0 ? mRadarForced : std::clamp(context.Interface.RadarMode, 0, DoorwaysRadarModeMost);
+        const bool radarOn = radarMode != 2 && mChart.Loaded();
+        const float radarR = RadarRadius * s, panelTop = radarOn ? (RadarTop + 8) * s + 2 * radarR : 14 * s;
+        const XMFLOAT3 her = DoorwaysPlayerDrawnPosition(p);   // (where she is drawn, at any frame rate)
+        const float pinFlat = std::hypot(mPin.x - her.x, mPin.z - her.z), pinUp = mPin.y - her.y;
+        const auto metres = [](float m) { return std::to_wstring(static_cast<int>(std::lround(std::abs(m)))) + L" m"; };
+        if (mPinned)
+        {   // her pin in the world: a gold diamond over its place while that is in view (what is between hides nothing of
+            // it: it is a sign, not a thing), how far it is under it; it goes out as she comes to it
+            float x = 0, y = 0;
+            const float a = std::clamp((pinFlat - PinReach) / 10.f, 0.f, 1.f);
+            if (a > 0 && MountainView::OnScreen(context.World.MainCamera, {mPin.x, mPin.y + 1.8f, mPin.z}, ui.W, ui.H, x, y))
+            {
+                const float pulse = .5f + .5f * std::sin(ui.Time * 3.2f);
+                ui.Icon(HudArt::Glow, x, y, (36 + 10 * pulse) * s, Palette::GoldLight.Fade(.35f * a));
+                ui.Icon(HudArt::Glow, x, y, 28 * s, Palette::Black.Fade(.6f * a));
+                ui.Icon(HudArt::Marker, x, y, 22 * s, Palette::White.Fade(a));
+                ui.Centered(metres(pinFlat), x, y + 14 * s, tiny, Palette::GoldLight.Fade(a));
+            }
+        }
+        if (radarOn)
+        {
+            if (mRadarSigns >= RadarSignsEvery) { MapData(mRadarData, false); mRadarSigns = 0; }   // (its lines and signs: read anew now and then)
+            mRadarData.Her = her; mRadarData.HerYaw = p.Yaw; mRadarData.LookYaw = context.World.MainCamera.Yaw;
+            mRadarData.Flying = p.TraversalMode == DoorwaysPlayerTraversalMode::Flight;
+            mRadarData.Pinned = mPinned; mRadarData.Pin = mPin;
+            AscentMap::Radar radar;
+            radar.R = radarR; radar.X = RadarLeft * s + radarR; radar.Y = RadarTop * s + radarR; radar.S = s;
+            radar.Reach = mRadarReach >= 1 ? mRadarReach : RadarReachOnFoot; radar.NorthUp = radarMode == 1;
+            if (mCreaturesOn)
+                for (const auto& look : mCreatures.MountainLooks())
+                {   // the creatures awake, where they are
+                    if (look.Dying) continue;
+                    const bool boss = look.Group >= 0 && look.Group < static_cast<int>(mMap.Placements.size()) && mMap.Placements[static_cast<size_t>(look.Group)].Boss;
+                    radar.Creatures.push_back({look.Pos, look.Group, boss});
+                }
+            float least = 1e9f;
+            for (const auto& n : mMap.Nests)   // the next Eagle Nest up the way
+                if (n.Station > mReached && n.Along < least) { least = n.Along; radar.HasNest = true; radar.Nest = n.P; }
+            mChart.DrawRadar(ui, mRadarData, radar);
+        }
+        const bool pinLine = mPinned || mPinReached > 0;
+        const float panelTall = (pinLine ? 76 : 54) * s;
+        ui.Rect(14 * s, panelTop, 330 * s, panelTall, {.015f, .025f, .04f, .7f});
+        ui.Text(line.str(), 24 * s, panelTop + 6 * s, title, Palette::Gold);
+        if (radarOn)
+        {   // (how far round her the radar shows: to its glass's edge)
+            const std::wstring reach = L"RADAR  " + std::to_wstring(static_cast<int>(std::lround((mRadarReach >= 1 ? mRadarReach : RadarReachOnFoot) / 10.f)) * 10) + L" m";
+            ui.Text(reach, (14 + 330 - 10) * s - ui.Width(reach, tiny), panelTop + 10 * s, tiny, Palette::Dim);
+        }
+        ui.Text(place + (mMap.AirNow[0] ? std::wstring(L"   |   ") + mMap.AirNow : L""), 24 * s, panelTop + 30 * s, body, Palette::Ink);
+        if (pinLine)
+        {   // her pin: how far it is over the ground, and how much higher or lower than she is
+            std::wstring words = L"PIN   she is there";
+            if (mPinned)
+                words = L"PIN   " + metres(pinFlat) + L"   |   " + (pinUp > .5f ? metres(pinUp) + L" higher" : pinUp < -.5f ? metres(pinUp) + L" lower" : std::wstring(L"as high as she is"));
+            ui.Text(words, 24 * s, panelTop + 52 * s, body, Palette::GoldLight);
+        }
 
         // the height ruler at the right: the checkpoints and where she is
         const float top = 90 * s, bottom = ui.H - 90 * s, x = ui.W - 30 * s;
@@ -3932,7 +4310,7 @@ namespace CaucasianEagle
         // 2026-11-22; the owner: "no titles on roads ... leave it visible on M map". The M view still names the nests.)
 
         {   // her window (I), under where she is (0.5.5: her potions are by her health now, NyxaraHud; her crystals are gone)
-            const float py = 76 * s, kh = 20 * s, ix = 34 * s;
+            const float py = panelTop + panelTall + 8 * s, kh = 20 * s, ix = 34 * s;
             ui.Rect(14 * s, py, 92 * s, 34 * s, {.015f, .025f, .04f, .7f});
             ui.Key(Ui::KeyLabel(L"I", 'I'), ix, py + 7 * s, kh, Palette::White);
             ui.Text(L"GEAR", ix + 14 * s, py + 10 * s, tiny, Palette::Dim);
@@ -3963,23 +4341,34 @@ namespace CaucasianEagle
             ui.Centered(L"SAVED", ui.W * .5f, ui.H * .62f, big, Palette::GoldLight.Fade(a));
         }
 
-        {   // the boss she fights: its name and its health, at the top in the middle
+        {   // the boss she fights: its name and its health, at the top in the middle (right of the radar in a small
+            // window with a large interface, narrower if it must)
             std::wstring name; float health = 0;
             if (mCreaturesOn && mCreatures.MountainBoss(name, health))
             {
-                const float bw = 520 * s, bx = (ui.W - bw) * .5f, by = 44 * s;
+                const float clear = radarOn ? (RadarLeft + 20) * s + 2 * radarR : 0.f;
+                const float bw = (std::min)(520 * s, ui.W - 44 * s - clear), bx = (std::max)((ui.W - bw) * .5f, clear), by = 44 * s;
                 ui.Rect(bx - 8 * s, by - 28 * s, bw + 16 * s, 46 * s, {.015f, .025f, .04f, .75f});
-                ui.Centered(name, ui.W * .5f, by - 24 * s, title, Palette::Gold);
+                ui.Centered(name, bx + bw * .5f, by - 24 * s, title, Palette::Gold);
                 ui.Bar(bx, by, bw, 10 * s, health, Palette::Red, 0, true);
             }
         }
 
-        // a notice in the middle, under the top
+        // a notice in the middle, under the top; clear of the radar at the top left (in a small window with a large
+        // interface its line would run over it: it goes right of it then, smaller if it must)
         if (mNotice > 0)
         {
-            const float a = std::clamp(mNotice, 0.f, 1.f);
-            ui.Centered(mNoticeTitle, ui.W * .5f, ui.H * .16f, big, Palette::Gold.Fade(a));
-            ui.Centered(mNoticeLine, ui.W * .5f, ui.H * .16f + 30 * s, body, Palette::Ink.Fade(a));
+            const float a = std::clamp(mNotice, 0.f, 1.f), y = ui.H * .16f;
+            const float wide = (std::max)(ui.Width(mNoticeTitle, big), ui.Width(mNoticeLine, body));
+            const float left = radarOn && y < RadarTop * s + 2 * radarR ? (RadarLeft + 12) * s + 2 * radarR : 0.f;
+            float cx = ui.W * .5f, fit = 1;
+            if (left > 0 && cx - wide * .5f < left)
+            {
+                fit = std::clamp((ui.W - 44 * s - left) / (std::max)(1.f, wide), .6f, 1.f);
+                cx = (std::max)(cx, left + wide * fit * .5f);
+            }
+            ui.Centered(mNoticeTitle, cx, y, big * fit, Palette::Gold.Fade(a));
+            ui.Centered(mNoticeLine, cx, y + 30 * s * fit, body * fit, Palette::Ink.Fade(a));
         }
         if (mGrowthFade > 0)
         {   // her window (I): her gear (AscentGrowth)
@@ -5518,6 +5907,7 @@ namespace CaucasianEagle
         if (mCreaturesOn) mCreatures.SetMountainCreatures(mCreatureList, {});
         mBeatenWritten = 0;
         mMap.Checkpoint = 0;
+        mPinned = false; mPinReached = 0;   // (her pin with the rest)
         mMap.Visit(host, 0);
         Notify(L"A NEW CLIMB", L"From the shore. Her save is forgotten: her growth, the creatures she beat, the jars, the souls.", 4);
     }

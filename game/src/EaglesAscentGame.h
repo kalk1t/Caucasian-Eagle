@@ -400,6 +400,40 @@ namespace CaucasianEagle
         bool mLedger = false;
         float mPtX = -1, mPtY = -1, mPtHold = 0, mHudW = 0, mHudH = 0, mHudS = 1; bool mPtDown = false, mPtRight = false, mViewHome = false;
         AscentMap mChart;                          // M: the detailed map, to move over and zoom with the mouse (AscentMap.h)
+        // The radar (0.5.6; the owner, 2026-12-02: "on the left top side i want to have precise radar for nyxara to
+        // orient in map"): the map round her in a round glass at the HUD's top left while she plays
+        // (AscentMap::DrawRadar), with the map's lines and signs as the detailed map has them (MapData: without their
+        // words, read anew every RadarSignsEvery s), the creatures awake where they are, the next Eagle Nest up the way
+        // on its rim while it is out of the glass, and her pin. It shows RadarReachOnFoot m round her, RadarReachFast on
+        // her horse and on her wings (mRadarReach, eased). The settings' Radar row: it turns with the view, keeps the
+        // north up, or is not shown (the engine's RadarMode); CAUCASIAN_EAGLE_RADAR=0/1/2: a test's, whatever the
+        // settings say (mRadarForced).
+        void MapData(AscentMap::Data& d, bool words) const;
+        std::vector<std::vector<DirectX::XMFLOAT3>> mCaveLines;   // (each cave's middle line: once, DrawHud)
+        AscentMap::Data mRadarData; float mRadarSigns = 1e9f, mRadarReach = 0; int mRadarForced = -1;
+        // Her pin (0.5.6; the owner, 2026-12-02: "twice click on any point in M map gonna give nyxara the direction
+        // toward that point"): a double click on either map (M: the mountain in 3D; Tab from it: the detailed map) puts
+        // it on the land there; a double click on it takes it off, and so does her coming to it (PinReach,
+        // PinReachHeight). While she has one: the radar shows it, or an arrowhead on its rim the way it lies; under the
+        // radar, how far it is and how much higher or lower; in the world, a gold diamond over its place while that is
+        // in view. Kept while the game runs (not in her save); a new climb takes it off.
+        bool mPinned = false; DirectX::XMFLOAT3 mPin{}; float mPinReached = 0;   // (mPinReached: s the HUD still says she is there)
+        float mSinceClick = 1e9f, mClickX = 0, mClickY = 0;   // the pointer's last press: s ago, and where
+        bool DoubleClicked(float realDt);
+        void PutPin(float x, float z, bool onPin);
+        // The radar's and her pin's test (CAUCASIAN_EAGLE_DEMO=21, unattended; tools\radar-test.ps1): on the way near its
+        // start. The radar as she plays (the picture's rows, the way's line, turned with the view, 100 m round her). M:
+        // a double click on the land puts her pin under the pointer, on the land; on her pin, takes it off. Tab: on
+        // the detailed map the same, to the metre; two presses too far apart in time or in place, or off the picture:
+        // no pin. Then as she plays: the view toward her pin, it is straight up the glass; the view a quarter turn to
+        // the right, it is at the left; with the north up, where the north and the east put it, whatever the view; far
+        // off, an arrowhead on the rim toward it; on her wings the radar shows 200 m; put at her pin, it is taken off; in
+        // an Eagle Nest, its sign. radar.tsv beside the evidence; RADAR_PASS or RADAR_FAIL. Pictures (the game's own
+        // frames, the HUD in them) with CAUCASIAN_EAGLE_TOUR_SHOTS.
+        void RadarTest(Doorways::DoorwaysGameHost& host, float realDt);
+        bool mRadarTest = false; int mRadarStep = -1, mRadarBad = 0, mRadarOnce = 0; float mRadarClock = 0, mRadarYaw = 0, mRadarScale = 0;
+        DirectX::XMFLOAT3 mRadarHome{};
+        bool mRadarPinOn = false; float mRadarPinX = 0, mRadarPinY = 0;   // (her pin on the screen in the mountain in 3D, by that view's own camera)
         HerShowcase mShow;
         // Her window's stage (owner, 2026-11-21: "when I happens just let nyxara stay where she stands and just bring her
         // swords in hands pose in front view in front of player to rotate her and choose look"; and behind her a clean

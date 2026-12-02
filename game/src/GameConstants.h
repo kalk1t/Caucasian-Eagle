@@ -544,6 +544,21 @@ namespace CaucasianEagle
     // the tower by the turn of TowerViewLag s, as the frames at 30 a second had it (the engine places the camera by the
     // view's yaw of the frame before), at every frame rate; TowerViewLagMost rad at the most
     constexpr float TowerViewLag = 1.f / 30.f, TowerViewLagMost = .15f;
+
+    // The Eagle's Ascent's radar (0.5.6; the owner, 2026-12-02: "on the left top side i want to have precise radar for
+    // nyxara to orient in map"): AscentMap::DrawRadar, at the HUD's top left. Its rim's radius in layout units; how far
+    // round her it shows on her feet and, eased over about a second, on her horse or her wings (both cross its glass in
+    // about six seconds at her run and at a ring horse's gallop); how often its signs are read anew from the game.
+    constexpr float RadarRadius = 78.f, RadarLeft = 14.f, RadarTop = 14.f;
+    constexpr float RadarReachOnFoot = 100.f, RadarReachFast = 200.f, RadarReachEase = 2.5f;
+    constexpr float RadarSignsEvery = .25f;
+    // Her pin (0.5.6; the owner, 2026-12-02: "twice click on any point in M map gonna give nyxara the direction toward
+    // that point"): a double click is two presses of the pointer's button within the desktop's double-click time (kept
+    // between DoubleClickLeast and DoubleClickMost s), the pointer no more than DoubleClickPixels layout units from where
+    // it was; on her pin (within PinGrabPixels of it) it takes it off. She has come to it within PinReach m of it over
+    // the ground and PinReachHeight m of its ground's height: it is taken off, and the HUD says so for PinReachedSeconds.
+    constexpr float DoubleClickLeast = .2f, DoubleClickMost = .9f, DoubleClickPixels = 8.f, PinGrabPixels = 16.f;
+    constexpr float PinReach = 8.f, PinReachHeight = 20.f, PinReachedSeconds = 3.f;
     constexpr float CameraCollisionRadius = .20f, CameraCollisionSafety = .18f;   // m: the engine's own (CameraController)
     constexpr float VistaPitch = 0.24f;        // rad, capture mode (CAUCASIAN_EAGLE_VISTA=1): look up at the mountain
 

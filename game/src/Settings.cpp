@@ -28,7 +28,7 @@ namespace CaucasianEagle::Settings
             RowWindow, RowSize, RowApply, RowSync, RowLimit, RowShadows,     // picture
             RowMaster, RowMusic, RowEffects, RowMenus,             // sound
             RowMouse, RowInvert, RowCamera,                        // controls
-            RowScale, RowFrames,                                   // interface
+            RowScale, RowFrames, RowRadar,                         // interface
             RowDefaults, RowBack, RowCount
         };
         enum Kind { Choice, Slider, Action };
@@ -38,7 +38,7 @@ namespace CaucasianEagle::Settings
             {nullptr, L"Smooth frames (vertical sync)", Choice}, {nullptr, L"Frames a second, at most", Choice}, {nullptr, L"Shadows", Choice},
             {L"SOUND", L"Everything", Slider}, {nullptr, L"Music", Slider}, {nullptr, L"Fights, world and voices", Slider}, {nullptr, L"Menus", Slider},
             {L"CONTROLS", L"Mouse speed", Slider}, {nullptr, L"Look up and down reversed", Choice}, {nullptr, L"Camera", Choice},
-            {L"INTERFACE", L"Size of the interface", Choice}, {nullptr, L"Frames a second, shown", Choice},
+            {L"INTERFACE", L"Size of the interface", Choice}, {nullptr, L"Frames a second, shown", Choice}, {nullptr, L"Radar", Choice},
             {L"", L"Restore the defaults", Action}, {nullptr, L"Done", Action}};
 
         // The most frames a second (the owner, 2026-11-26: "can we add settings where player choose between 30/60/120
@@ -93,13 +93,13 @@ namespace CaucasianEagle::Settings
 
         void LogState(const DoorwaysPlayerPreferences& p, bool confirming)
         {
-            char line[320];
+            char line[352];
             std::snprintf(line, sizeof line,
-                "CaucasianEagle settings: window=%s %dx%d sync=%d limit=%d shadows=%d master=%.2f music=%.2f effects=%.2f menus=%.2f mouse=%.1f invert=%d lock=%d scale=%.2f frames=%d trial=%d\n",
+                "CaucasianEagle settings: window=%s %dx%d sync=%d limit=%d shadows=%d master=%.2f music=%.2f effects=%.2f menus=%.2f mouse=%.1f invert=%d lock=%d scale=%.2f frames=%d radar=%d trial=%d\n",
                 p.Graphics.WindowMode == DoorwaysWindowMode::Borderless ? "full" : "windowed", p.Graphics.WindowedClientWidth, p.Graphics.WindowedClientHeight,
                 p.Graphics.VSyncEnabled ? 1 : 0, p.Graphics.FrameRateLimit, static_cast<int>(p.Graphics.ShadowQualityProfile), p.Audio.MasterVolume, p.Audio.MusicVolume,
                 p.Audio.EffectsVolume, p.Audio.InterfaceVolume, p.Controls.MouseSensitivity, p.Controls.InvertMouseY ? 1 : 0, p.Controls.CameraLock ? 1 : 0, p.Interface.UiScale,
-                p.Interface.ShowPerformance ? 1 : 0, confirming ? 1 : 0);
+                p.Interface.ShowPerformance ? 1 : 0, p.Interface.RadarMode, confirming ? 1 : 0);
             if (gLogged == line) return;
             gLogged = line;
             OutputDebugStringA(line);
@@ -229,6 +229,7 @@ namespace CaucasianEagle::Settings
             case RowCamera: return now.Controls.CameraLock ? L"locked" : L"free";
             case RowScale: return percent(now.Interface.UiScale);
             case RowFrames: return onOff(now.Interface.ShowPerformance);
+            case RowRadar: return now.Interface.RadarMode == 1 ? L"north up" : now.Interface.RadarMode == 2 ? L"off" : L"turns with the view";
             default: return L"";
             }
         };
@@ -307,6 +308,10 @@ namespace CaucasianEagle::Settings
         else if (gRow == RowCamera)
             under = now.Controls.CameraLock ? L"Locked: the view stays on her back. The mouse turns her, as A and D do."
                                             : L"Free: the mouse alone turns the view.";
+        else if (gRow == RowRadar)
+            under = now.Interface.RadarMode == 1 ? L"The Eagle's Ascent's radar, at the top left: the north stays at its top."
+                  : now.Interface.RadarMode == 2 ? L"The Eagle's Ascent's radar, at the top left: not shown."
+                                                 : L"The Eagle's Ascent's radar, at the top left: what is before the camera is at its top.";
         else if (gRow == RowLimit)
         {
             if (now.Graphics.VSyncEnabled) std::swprintf(told, 128, L"This screen shows %d a second. Above it, or with no limit, it may tear.", screen);
@@ -403,6 +408,9 @@ namespace CaucasianEagle::Settings
         case RowCamera: wanted.Controls.CameraLock = !now.Controls.CameraLock; break;
         case RowScale: wanted.Interface.UiScale = std::clamp(now.Interface.UiScale + .25f * static_cast<float>(step != 0 ? step : 1), 1.f, 2.f); break;
         case RowFrames: wanted.Interface.ShowPerformance = !now.Interface.ShowPerformance; break;
+        // The Eagle's Ascent's radar (0.5.6, AscentMap::DrawRadar): it turns with the view, keeps the north up, or is not
+        // shown: the engine's RadarMode, 0 at first. A and D go round the three both ways, Enter goes on round.
+        case RowRadar: wanted.Interface.RadarMode = ((now.Interface.RadarMode + (step != 0 ? step : 1)) % 3 + 3) % 3; break;
         case RowDefaults:
             if (enter)
             {   // everything but the window, which would have to go on trial
